@@ -1,0 +1,11 @@
+Message-ID: <fixture-cardbill-0001@synthetic.example>
+From: PayCard <payments@paycard.example>
+To: user@example.com
+Subject: Bill payment successful
+Date: Wed, 12 Jun 2024 09:00:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Your bill payment of ₹12,500.00 for the card ending 0000 was successful.

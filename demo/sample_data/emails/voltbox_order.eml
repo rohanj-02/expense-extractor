@@ -1,0 +1,14 @@
+Message-ID: <demo-voltbox-1@synthetic.example>
+From: VoltBox <orders@voltbox.example>
+To: user@example.com
+Subject: Order shipped
+Date: Sun, 14 Jun 2026 15:45:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Order ID: VB-339200
+You ordered:
+  Wireless earbuds x1
+Order Total: ₹4,120.00

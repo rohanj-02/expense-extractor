@@ -1,0 +1,20 @@
+Message-ID: <fixture-amazon-0001@synthetic.example>
+From: Amazon.example <auto-confirm@amazon.example>
+To: user@example.com
+Subject: Your order has been placed
+Date: Mon, 10 Jun 2024 10:15:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Hello,
+
+Thanks for your order.
+Order ID: D01-ORDER-1001
+
+You ordered:
+  USB-C cable x1
+  Notebook x2
+
+Order Total: ₹1,299.00

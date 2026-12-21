@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "expense-extractor"
+version = "0.3.0"
+description = "Bank statements + transaction emails → reconciled, categorized expenses, with local ML and human sign-off"
+requires-python = ">=3.10"
+
+dependencies = [
+    "pyyaml>=6.0",
+    "imapclient>=3.0",     # Gmail IMAP connector (Phase 1, fallback backend)
+    "pdfplumber>=0.10",    # PDF statement parser (Phase 1)
+    "google-api-python-client>=2.0",  # Gmail API (OAuth read-only backend, preferred)
+    "google-auth-oauthlib>=1.2",      # OAuth installed-app consent flow
+    "google-auth-httplib2>=0.2",      # transport for google-api-python-client
+    "pypdf>=4.0",          # decrypt password-protected statement PDFs
+    "numpy>=1.26",         # kNN tier
+    "scikit-learn>=1.4",   # TF-IDF char n-gram vectors for the kNN tier
+    "rapidfuzz>=3.0",      # fuzzy merchant similarity (match + kNN fallback)
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.0",         # test runner
+    "reportlab>=4.0",      # renders the synthetic statement PDFs in demo/sample_data
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "connectors*", "eval*", "scripts*", "web*", "demo*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v"
+
+[tool.uv]
+package = false

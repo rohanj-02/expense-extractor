@@ -1,0 +1,14 @@
+Message-ID: <demo-quickbite-1@synthetic.example>
+From: QuickBite <receipts@quickbite.example>
+To: user@example.com
+Subject: Your QuickBite receipt
+Date: Mon, 08 Jun 2026 21:10:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Order No: QB-55210
+Your order:
+  Veg thali x2
+Grand Total: ₹486.00

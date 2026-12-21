@@ -1,0 +1,15 @@
+Message-ID: <fixture-bankalert-0001@synthetic.example>
+From: Demo Bank Alerts <alerts@demobank.example>
+To: user@example.com
+Subject: Alert: transaction on your credit card
+Date: Mon, 10 Jun 2024 10:16:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Dear Customer,
+
+Rs.1299.00 was spent on your credit card ending 0000 at AMAZON on 10-06-2024.
+
+This is a synthetic test message.

@@ -1,0 +1,29 @@
+{
+  "_meta": {
+    "note": "Synthetic. Pairs (statement row, email) that are the same purchase."
+  },
+  "positive_matches": [
+    {
+      "tx_descriptor": "AMAZON PAY INDIA PURCHASE",
+      "tx_amount": 1299.0,
+      "message_id": "<fixture-amazon-0001@synthetic.example>"
+    },
+    {
+      "tx_descriptor": "SWIGGY ORDER",
+      "tx_amount": 1209.0,
+      "message_id": "<fixture-swiggy-0001@synthetic.example>"
+    }
+  ],
+  "transfer_matches": [
+    {
+      "message_id": "<fixture-cardbill-0001@synthetic.example>"
+    }
+  ],
+  "negative_matches": [
+    {
+      "tx_descriptor": "SWIGGY ORDER",
+      "tx_amount": 1209.0,
+      "message_id": "<fixture-amazon-0001@synthetic.example>"
+    }
+  ]
+}

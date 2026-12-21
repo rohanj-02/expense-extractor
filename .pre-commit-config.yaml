@@ -1,0 +1,15 @@
+# Privacy first: nothing personal or secret may be committed.
+#   uvx pre-commit install        (once)
+#   uvx pre-commit run --all-files
+repos:
+  - repo: local
+    hooks:
+      - id: private-data-guard
+        name: block personal financial data and secrets
+        entry: python3 scripts/check_private_data.py
+        language: system
+        pass_filenames: true
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks

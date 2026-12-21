@@ -1,0 +1,13 @@
+accounts:
+- uid: fixture_card
+  name: Fixture Card
+  csv_column_map:
+    date: Date
+    description: Description
+    debit: Debit
+    credit: Credit
+    balance: Balance
+    date_format: '%d/%m/%Y'
+    currency: INR
+- uid: '1'
+  name: Cash

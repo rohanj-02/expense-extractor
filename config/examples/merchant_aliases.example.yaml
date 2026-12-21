@@ -1,0 +1,7 @@
+# Tokens the history cannot teach (they only appear on statements). Checked before every
+# other tier, so you keep the final say. Not derived from the eval holdout.
+version: 1
+aliases:
+  - token: "meridian"
+    category: "Eating out"
+    note: "RAZ*CAFE MERIDIAN on card statements"

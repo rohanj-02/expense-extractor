@@ -1,0 +1,17 @@
+Message-ID: <fixture-swiggy-0001@synthetic.example>
+From: Swiggy.example <noreply@swiggy.example>
+To: user@example.com
+Subject: Your order receipt
+Date: Sat, 15 Jun 2024 20:30:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Order No: SWG-100234
+
+Your order:
+  Paneer wrap x2
+  Lime soda x1
+
+Grand Total: ₹1,209.00

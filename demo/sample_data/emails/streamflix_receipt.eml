@@ -1,0 +1,11 @@
+Message-ID: <demo-streamflix-1@synthetic.example>
+From: StreamFlix <billing@streamflix.example>
+To: user@example.com
+Subject: Your StreamFlix receipt
+Date: Thu, 11 Jun 2026 06:00:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Monthly plan renewed. Amount charged: ₹649.00

@@ -1,0 +1,84 @@
+"""
+tests/test_demo_smoke.py — `make demo` end to end, on synthetic data only.
+
+Builds the demo workspace in a temp dir, runs every stage (history → memory → ingest →
+extract → match → eval → stage each mock PDF through core.pipeline), then commits the
+card statement after a scripted sign-off and renders the sign-off UI pages.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from demo.run_demo import _sh, approve_all, run_demo
+
+
+@pytest.fixture(scope="module")
+def demo(tmp_path_factory):
+    wd = tmp_path_factory.mktemp("demo")
+    return wd, run_demo(wd)
+
+
+def _by_run(summary, run):
+    return next(s for s in summary["statements"] if s["run"] == run)
+
+
+def test_statements_are_the_source_of_truth(demo):
+    _, s = demo
+    assert s["world"]["statements"] == 2
+    assert s["statement_rows"] == 25              # 18 card + 7 savings rows, both PDFs parsed
+    assert s["emails"] == 8
+    assert s["expenses_created_by_email"] == 0
+    assert 0 < s["emails_linked"] < s["emails"]   # resend, extra alert copy and newsletter add nothing
+
+
+def test_card_statement_outcomes(demo):
+    _, s = demo
+    card = _by_run(s, "demo_card_2026-06")
+    assert card["rows"] == 18
+    assert card["already_in_mm"] == 1             # the hand-logged StreamFlix charge
+    assert card["transfers"] == 1                 # the bill payment received
+    assert card["unknown_to_tag"] == 2            # LLM reply off-enum + cryptic P2P payment
+    assert card["correct"] == card["scored"] == 17
+    for tier in ("memory", "rules", "merchant_alias", "merchant", "llm", "transfer"):
+        assert any(t.endswith(tier) for t in card["tiers"]), (tier, card["tiers"])
+
+
+def test_savings_statement_outcomes(demo):
+    _, s = demo
+    sav = _by_run(s, "demo_savings_2026-06")
+    assert sav["rows"] == 7
+    assert sav["transfers"] == 2                  # card autopay + ATM withdrawal to cash
+    assert sav["unknown_to_tag"] == 1             # cryptic P2P payment
+    assert sav["correct"] == sav["scored"] == 7
+
+
+def test_eval_gates_on_synthetic_holdout(demo):
+    _, s = demo
+    m = s["metrics"]
+    assert m["evaluated"] == 30
+    assert m["category_accuracy"] >= 0.95 and m["tier_a_precision"] >= 0.99
+    assert m["match_precision"] == 1.0
+
+
+def test_commit_after_signoff_writes_a_copy(demo):
+    wd, _ = demo
+    run_dir = wd / "data" / "runs" / "demo_card_2026-06"
+    approved = approve_all(run_dir)
+    assert approved == 14     # 18 rows − 1 transfer − 2 unknowns − 1 already logged by hand
+    out = _sh(wd, "-m", "core.commit", "--run", "demo_card_2026-06")
+    assert f"db inserted   : {approved}" in out
+    assert (run_dir / "staged.mmbak").exists()
+    assert list(run_dir.glob("mm_import_*.csv"))
+
+
+def test_signoff_ui_pages_render(demo):
+    wd, _ = demo
+    code = ("import json, web.signoff_app as S; S._STATE['categories'] = S._load_categories(); "
+            "home = S._render_home(); S._open_run('demo_savings_2026-06'); "
+            "print(json.dumps({'home': home, 'review': S._render_review(S._STATE['run_dir'])}))")
+    pages = json.loads(_sh(wd, "-c", code).strip().splitlines()[-1])
+    assert "demo_card_2026-06" in pages["home"] and "demo_savings_2026-06" in pages["home"]
+    assert "Upload a statement" in pages["home"]
+    assert "AUTOPAY CARD XX0000 BILL" in pages["review"] and "transfer" in pages["review"]

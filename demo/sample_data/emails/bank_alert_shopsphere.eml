@@ -1,0 +1,11 @@
+Message-ID: <demo-alert-1@synthetic.example>
+From: Demo Bank Alerts <alerts@demobank.example>
+To: user@example.com
+Subject: Card transaction alert
+Date: Thu, 04 Jun 2026 11:03:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Rs.1449.00 spent on your card ending 0000 at SHOPSPHERE on 04-06-2026.

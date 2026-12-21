@@ -1,0 +1,11 @@
+Message-ID: <demo-newsletter-1@synthetic.example>
+From: FreshKart <offers@freshkart.example>
+To: user@example.com
+Subject: Weekend offers
+Date: Mon, 15 Jun 2026 08:00:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Fresh fruit from ₹99.00 this weekend only.

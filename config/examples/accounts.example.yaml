@@ -1,0 +1,23 @@
+# Each account: the Money Manager ZASSET.ZUID (find it with `make introspect`), a display
+# name, and how to recognise its statements. `statement_match` strings must appear in
+# exactly ONE account's statements (product title or the account's own number), never a
+# card tail: statements mention each other's cards (an autopay line names the card).
+accounts:
+  - uid: "<ZASSET.ZUID of your credit card>"
+    name: "Card"
+    statement_match: ["<product name printed on the card statement>"]
+    card_tail: "0000"            # last digits, used only to route bill payments to this card
+  - uid: "<ZASSET.ZUID of your savings account>"
+    name: "Savings"
+    statement_match: ["<savings account title or number>"]
+    csv_column_map:              # only for CSV statements
+      date: "Date"
+      description: "Narration"
+      debit: "Withdrawal"
+      credit: "Deposit"
+      date_format: "%d/%m/%Y"
+      currency: "INR"
+  - uid: "<ZASSET.ZUID of a wallet you only reconcile by hand>"
+    name: "P2P wallet"
+    statement_match: ["<wallet statement title>"]
+    exclude_from_eval: true      # mostly cryptic person-to-person payments: tag them at sign-off

@@ -1,0 +1,12 @@
+Message-ID: <demo-cardbill-1@synthetic.example>
+From: Demo Bank <cards@demobank.example>
+To: user@example.com
+Subject: Payment received on your credit card
+Date: Sat, 06 Jun 2026 09:30:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+We have received your credit card bill payment of =E2=82=B918,240.00 for the =
+card ending 0000. Thank you.

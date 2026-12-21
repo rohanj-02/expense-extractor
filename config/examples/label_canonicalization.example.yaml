@@ -1,0 +1,8 @@
+# Optional. Relabel history to the convention you use today, applied to train and holdout
+# alike BEFORE the split (docs/design.md, "Eval integrity"). Never fit these to eval failures.
+rules:
+  - match: "\\bfreshkart\\b"         # regex on the descriptor
+    from_category: "Groceries"       # only rows currently filed under this name or UID
+    to_category: "Quick commerce"
+    to_category_uid: "<ZCATEGORY.ZUID of the leaf>"
+    to_parent: "Groceries"

@@ -1,0 +1,14 @@
+Message-ID: <demo-shopsphere-1-resend@synthetic.example>
+From: ShopSphere <orders@shopsphere.example>
+To: user@example.com
+Subject: Order confirmed (copy)
+Date: Thu, 04 Jun 2026 11:40:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+
+Order ID: SS-ORDER-7781
+You ordered:
+  Desk lamp x1
+Order Total: ₹1,449.00

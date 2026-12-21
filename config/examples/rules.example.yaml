@@ -1,0 +1,12 @@
+# Generalizable merchant or keyword patterns only. A rule that encodes one specific past
+# transaction is leakage (see docs/design.md, "Eval integrity").
+version: 1
+rules:
+  - id: cab
+    regex: "\\b(zipride|cabco)\\b"
+    category: "Cab"
+    category_uid: "<ZCATEGORY.ZUID>"
+  - id: streaming
+    regex: "\\bstreamflix\\b"
+    category: "Streaming"
+    category_uid: "<ZCATEGORY.ZUID>"

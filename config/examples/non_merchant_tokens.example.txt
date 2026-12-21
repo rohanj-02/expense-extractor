@@ -1,0 +1,4 @@
+# Optional. Words in your hand-typed notes that are not merchants: neighbourhoods, city
+# codes, people's first names. One or more per line; `#` starts a comment.
+lakeview riverside oldtown
+alex sam

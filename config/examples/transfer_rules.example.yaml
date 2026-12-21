@@ -1,0 +1,17 @@
+# Money moving between your own accounts is a transfer, never an expense. First match wins.
+version: 1
+rules:
+  - id: card_payment_received        # the card statement's credit for the bill payment
+    regex: "payment received"
+    type: transfer_in
+  - id: card_autopay                 # the savings-side debit; the card tail in the line picks the card
+    regex: "\\bautopay\\b|card bill payment"
+    type: transfer_out
+  - id: atm_cash
+    regex: "\\batm\\b"
+    type: transfer_out
+    dest_account_uid: "<ZASSET.ZUID of Cash>"
+  - id: investments
+    regex: "\\b(sip|mutual fund)\\b"
+    type: transfer_out
+    dest_account_uid: "<ZASSET.ZUID of your investment account>"
