@@ -13,9 +13,8 @@ credentials.json
 # Local secrets — statement PDF passwords — NEVER commit
 config/secrets.yaml
 
-# Data directories (raw inputs and run artifacts are large / sensitive)
-data/raw/
-data/runs/
+# Everything built from your own statements, emails and history — NEVER commit
+/data/
 
 # Decrypted / merged card statements — sensitive, NEVER commit
 data/card_statements/

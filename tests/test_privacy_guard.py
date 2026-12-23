@@ -20,6 +20,18 @@ def test_blocks_data_and_secret_files(tmp_path):
     assert _scan(tmp_path, "statement.csv", "Date,Amount\n")
 
 
+def test_blocks_everything_under_data(tmp_path, monkeypatch):
+    import subprocess
+    monkeypatch.setattr(guard, "ROOT", tmp_path)
+    (tmp_path / "data" / "golden").mkdir(parents=True)
+    (tmp_path / "data" / "golden" / "train.jsonl").write_text('{"category": "Movies"}')
+    assert guard.scan_file(tmp_path / "data" / "golden" / "train.jsonl", set())
+    repo = Path(__file__).resolve().parent.parent
+    if (repo / ".git").exists():
+        for f in ("data/memory.json", "data/golden/train.jsonl", "data/rulebook.json"):
+            assert subprocess.run(["git", "check-ignore", "-q", f], cwd=repo).returncode == 0, f
+
+
 def test_blocks_personal_patterns(tmp_path):
     assert "card-like number" in _scan(tmp_path, "a.py", "n = '4111" + "111111111111'")
     assert "personal email address" in _scan(tmp_path, "b.py", "to = 'jane.doe" + "@gmail.com'")

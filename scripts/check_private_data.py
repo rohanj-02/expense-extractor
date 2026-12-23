@@ -4,8 +4,8 @@ scripts/check_private_data.py — Pre-commit privacy guard. Exit 1 if any given 
 looks like personal financial data or a secret. Prints the rule and the file, never
 the matched value.
 
-Blocks: data file types (.mmbak/.db/.sqlite/.pdf/.xlsx/.mbox/.eml/.csv), .env files,
-OAuth tokens/credentials, secrets.yaml, private keys, API keys and tokens, 13–19 digit
+Blocks: anything under data/ (history, memories, runs), data file types
+(.mmbak/.db/.sqlite/.pdf/.xlsx/.mbox/.eml/.csv), .env files, OAuth tokens/credentials, secrets.yaml, private keys, API keys and tokens, 13–19 digit
 card-like numbers, masked card numbers with real leading digits, Indian PAN and mobile
 numbers, UPI IDs, and personal-provider email addresses.
 Allows: synthetic fixtures whose sha256 is listed in tests/fixtures/SYNTHETIC_MANIFEST.txt,
@@ -59,6 +59,8 @@ def scan_file(path: Path, manifest: set[str]) -> list[str]:
         return []
     name = path.name.lower()
     findings = []
+    if (ROOT / "data") in path.resolve().parents:
+        findings.append("file under data/, which is built from your own expenses")
     if name in BLOCKED_NAMES or (name.startswith(".env") and name != ".env.example"):
         findings.append("secrets file")
     if path.suffix.lower() in BLOCKED_SUFFIXES:
