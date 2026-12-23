@@ -99,3 +99,25 @@ def test_classifier_uses_backend(tmp_path, monkeypatch):
     assert out["category"] == "Food" and out["tier"] == "llm"
     assert out["provenance"]["backend"] == "mock"
     assert clf.classify("SOMETHING ELSE") is None
+
+
+def test_a_turn_that_was_cut_off_or_garbled_is_asked_again_without_thinking(monkeypatch):
+    sent = []
+
+    class _Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        sent.append(json.loads(req.data.decode()))
+        if len(sent) == 1:
+            raise llm.urllib.error.HTTPError(req.full_url, 500, "bad tool call", {}, None)
+        done = "length" if len(sent) == 3 else "stop"
+        return _Resp(json.dumps({"message": {"role": "assistant", "content": "ok"}, "done_reason": done}).encode())
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", fake_urlopen)
+    chat = llm.OllamaChat(model="some-model", think="on")
+    assert chat.chat([], [])["content"] == "ok" and [b["think"] for b in sent] == [True, False]
+    assert chat.chat([], [])["content"] == "ok" and [b["think"] for b in sent] == [True, False, True, False]

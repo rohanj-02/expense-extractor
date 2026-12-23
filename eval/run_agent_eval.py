@@ -50,14 +50,14 @@ def _dump(path: Path, rows: list[dict]) -> None:
 def _as_row(rec: dict, res: dict) -> dict:
     """A labelled record as the agent sees it in production: a staged row, WITHOUT its label."""
     unknown = res["category"] == "Uncategorized"
-    return {"zuid": rec.get("zuid"), "descriptor": rec.get("descriptor", ""), "amount": rec.get("amount"),
+    return {"zuid": rec.get("zuid"), "account_uid": rec.get("account_uid"), "descriptor": rec.get("descriptor", ""), "amount": rec.get("amount"),
             "currency": rec.get("currency"), "date_iso": rec.get("date_iso"), "type": rec.get("type_name") or "expense",
             "predicted_category": res["category"], "tier_abc": res["tier_abc"], "needs_review": unknown}
 
 
 def score(backend, limit: int | None = None, verbose: bool = False) -> list[dict]:
     """One result per labelled row of this workspace's eval/statement_holdout.jsonl."""
-    from core.agent import Agent, is_uncertain, mark_contested
+    from core.agent import Agent, is_uncertain, mark_contested, mark_misfits
     from core.categorize import DEFAULT_TRAIN_PATH, Categorizer
     from core.enrich import load_email_signals
 
@@ -68,6 +68,7 @@ def score(backend, limit: int | None = None, verbose: bool = False) -> list[dict
                for r in _jsonl(ROOT / "data" / "golden" / "statement_train.jsonl")] + [row for _, row in pairs]
     history, emails = _jsonl(DEFAULT_TRAIN_PATH), load_email_signals()
     mark_contested([row for _, row in pairs], history, emails)
+    mark_misfits([row for _, row in pairs], history)
     agent = Agent(backend, history, emails, context)
     out, asked = [], 0
     for rec, row in pairs:
@@ -77,7 +78,7 @@ def score(backend, limit: int | None = None, verbose: bool = False) -> list[dict
             asked += 1
             a = agent.investigate(row)
             res.update(agent=a, group="unknown" if row["needs_review"] else "low confidence" if row["tier_abc"] == "C"
-                       else "contested")
+                       else "misfit" if row.get("misfit") else "contested")
             if a["status"] == "suggested":
                 res["after"] = a["category"]
             if verbose:
@@ -159,7 +160,7 @@ def summarize(results: list[dict], model: str) -> dict:
                           if (g := [r for r in sug if r["agent"]["confidence"] == c])},
         "by_group": {g: {"rows": len(rows), "right_before": right(rows, "before"), "right_after": right(rows),
                          "suggested": sum(r["agent"]["status"] == "suggested" for r in rows)}
-                     for g in ("unknown", "low confidence", "contested") if (rows := [r for r in asked if r["group"] == g])},
+                     for g in ("unknown", "low confidence", "misfit", "contested") if (rows := [r for r in asked if r["group"] == g])},
         "tools_used": dict(Counter(s["tool"] for r in asked for s in r["agent"]["steps"]).most_common()),
         "seconds_median": secs[len(secs) // 2] if secs else None, "seconds_max": secs[-1] if secs else None,
     }

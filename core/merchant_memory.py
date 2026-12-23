@@ -82,6 +82,11 @@ _STOP = set(
     by gift vouchers voucher refund refunds amount paid spent debited credited""".split()
 )
 
+# Payment gateways print their own name before the shop's ("RAZ*CAFE MERIDIAN"). They serve every
+# kind of shop, so they say nothing about the category, however often one of them was seen.
+GATEWAYS = frozenset("raz razorpay payu ptm paytm cashfree billdesk ccavenue instamojo ingenico ing wl easebuzz "
+                     "phonepe juspay stripe paypal".split())
+
 # NON-MERCHANT proper nouns: neighbourhoods, city codes and first names that show up
 # in hand-typed notes and would otherwise funnel to Transport / Bill-split. Removing
 # them makes the memory MORE general (it can only drop coverage, never add leakage)
@@ -126,7 +131,7 @@ def tokenize(descriptor: str) -> list[str]:
             continue
         if t.isdigit():
             continue
-        if t in _STOP or t in _NON_MERCHANT:
+        if t in _STOP or t in GATEWAYS or t in _NON_MERCHANT:
             continue
         out.append(t)
     return out

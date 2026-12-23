@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Optional, Protocol
@@ -129,6 +130,7 @@ def get_backend() -> Optional[LLMBackend]:
 # ---------------------------------------------------------------------------
 
 DEFAULT_AGENT_MODEL = "gpt-oss:20b"
+MAX_TURN_TOKENS = 3000    # thinking included; a turn cut off here is asked again without thinking
 
 
 class OllamaChat:
@@ -137,8 +139,9 @@ class OllamaChat:
     name = "ollama"
 
     def __init__(self, model: str = DEFAULT_AGENT_MODEL, host: str = DEFAULT_HOST, timeout: float = 180,
-                 think: str = ""):
+                 think: str = "", max_tokens: int = MAX_TURN_TOKENS, context: int = 16384):
         self.model, self.host, self.timeout = model, host.rstrip("/"), timeout
+        self.max_tokens, self.context = max_tokens, context
         # How much a reasoning model may think: "low" / "medium" / "high", "on" / "off", "" = its default.
         self.think = {"on": True, "off": False}.get(think, think)
 
@@ -152,15 +155,29 @@ class OllamaChat:
         return self.model in names or f"{self.model}:latest" in names
 
     def chat(self, messages: list[dict], tools: list[dict], key: str = "", step: int = 0) -> dict:
+        try:
+            msg, cut_off = self._turn(messages, tools, self.think)
+        except urllib.error.HTTPError as exc:            # Ollama answers 500 to a tool call it cannot parse
+            if exc.code != 500:
+                raise
+            msg, cut_off = {}, True
+        if cut_off and not msg.get("tool_calls"):
+            calmer = self.think if self.think in ("", False) else "low" if self.model.startswith(("gpt-oss", "muse")) else False
+            msg, _ = self._turn(messages, tools, calmer, seed=43)
+        return msg
+
+    def _turn(self, messages: list[dict], tools: list[dict], think, seed: int = 42) -> tuple[dict, bool]:
+        """One reply, and whether it hit the length limit: a small model can think in circles."""
         body = json.dumps({
             "model": self.model, "messages": messages, "tools": tools, "stream": False,
-            "options": {"temperature": 0, "seed": 42, "num_ctx": 8192},
-            **({"think": self.think} if self.think != "" else {}),
+            "options": {"temperature": 0, "seed": seed, "num_ctx": self.context, "num_predict": self.max_tokens},
+            **({"think": think} if think != "" else {}),
         }).encode()
         req = urllib.request.Request(f"{self.host}/api/chat", data=body,
                                      headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-            return json.loads(resp.read().decode())["message"]
+            reply = json.loads(resp.read().decode())
+        return reply["message"], reply.get("done_reason") == "length"
 
 
 class ReplayChat:

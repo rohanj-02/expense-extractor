@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from core.agent import Agent, ToolBox, approved_decisions, is_uncertain, mark_contested, run_agent
+from core.agent import Agent, ToolBox, approved_decisions, is_uncertain, mark_contested, mark_misfits, run_agent
 
 HISTORY = [
     {"descriptor": "POS CINEMAX PLAZA OLDTOWN 11", "memo": "", "amount": 700.0, "date_iso": "2026-03-02",
@@ -86,7 +86,7 @@ def test_first_look_shows_a_close_receipt_and_past_expenses_before_the_first_tur
     row = {**ROW, "descriptor": "POS CINEMAX PLAZA 77", "date_iso": "2026-06-20"}
     look = ToolBox(row, HISTORY, EMAILS, [row]).first_look()
     assert [m["subject"] for m in look["receipts_for_this_amount"]] == ["Group booking"]
-    assert look["those_words_were_filed_under"] == {"Movies": 2}
+    assert look["those_words_were_filed_under"] == {"Movies": "2x, last 2026-04-02"}
     assert ToolBox(ROW, HISTORY, EMAILS, [ROW]).first_look()["receipts_for_this_amount"] == []   # 5 days: too far
     a, script = agent(call("suggest_category", category="Movies", confidence="high", reason="r", evidence=["E1"]))
     assert a.investigate(row)["category"] == "Movies"               # citing the first look is enough
@@ -129,7 +129,7 @@ def test_approved_rows_become_searchable_and_nothing_else_does(tmp_path):
     assert [(g["zuid"], g["category"]) for g in got] == [("Z1", "Movies")]
     assert approved_decisions(tmp_path, skip=old) == []             # a run does not learn from itself
     hit = ToolBox(ROW, HISTORY + got, [], [ROW]).call("search_past_expenses", {"text": "kestrel"})
-    assert hit["filed_under"] == {"Movies": 1}
+    assert hit["filed_under"] == {"Movies": "1x, last 2026-06-23"}
 
 
 # --- the loop --------------------------------------------------------------
@@ -311,11 +311,67 @@ def test_first_look_names_the_brand_behind_a_company_and_finds_its_history():
     assert brand_for("BUNDL TECHNOLOGIESBENGALURU") == "Swiggy" and brand_for("POS CINEMAX PLAZA") is None
     history = HISTORY + [{**HISTORY[0], "descriptor": "swiggy dinner", "category": "Ordering in"}]
     look = ToolBox({**ROW, "descriptor": "BUNDL TECHNOLOGIES 77"}, history, [], [ROW]).first_look()
-    assert look["company_trades_as"] == "Swiggy" and look["brand_was_filed_under"] == {"Ordering in": 1}
+    assert look["company_trades_as"] == "Swiggy" and list(look["brand_was_filed_under"]) == ["Ordering in"]
 
 
 def test_the_prompt_lists_categories_by_use_and_accepts_the_listed_form():
     a, script = agent(call("suggest_category", category="Movies [in Entertainment, used 2x]", confidence="low",
                            reason="r", evidence=["T"]))
     assert a.investigate(ROW)["category"] == "Movies"
-    assert "- Movies [in Entertainment, used 2x]\n- Cab [in Transport, used 1x]" in script.seen[0][0][0]["content"]
+    assert "- Movies [in Entertainment, used 2x, last 2026-04, such as: cinemax" in script.seen[0][0][0]["content"]
+
+
+# --- habits, wrong kinds, broad groups ---------------------------------------
+
+def _rides(n, account="ACC1", category="Cab"):
+    return [{"zuid": f"R{category}{i}", "descriptor": f"ride {i}", "amount": 100.0 + i, "date_iso": f"2026-06-{i + 1:02d}",
+             "category": category, "category_uid": "U", "category_parent": "Transport", "type_name": "expense",
+             "account_uid": account} for i in range(n)]
+
+
+def test_similar_amounts_on_the_account_can_explain_a_payment_to_a_person():
+    row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
+    look = ToolBox(row, HISTORY + _rides(6), [], [row]).first_look()["similar_amounts_on_this_account"]
+    assert look == {"id": "A1", "payments": 6, "were_for": {"Cab": 6}}
+    guess = call("suggest_category", category="Cab", confidence="high", reason="r", evidence=["A1"])
+    got = Agent(Script(guess), HISTORY + _rides(6), [], [row]).investigate(row)
+    assert (got["category"], got["confidence"]) == ("Cab", "low")            # a habit is never strong evidence
+    other = call("suggest_category", category="Movies", confidence="high", reason="r", evidence=["A1"])
+    assert Agent(Script(other), HISTORY + _rides(6), [], [row]).investigate(row)["status"] == "no_suggestion"
+
+
+def test_a_habit_needs_enough_payments_on_the_same_account():
+    row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
+    for history in (_rides(4), _rides(9, account="ACC2")):
+        assert "similar_amounts_on_this_account" not in ToolBox(row, history, [], [row]).first_look()
+
+
+def test_a_category_of_the_wrong_kind_is_flagged_for_the_agent():
+    salary = {**ROW, "type": "income", "predicted_category": "Cab", "tier_abc": "A", "needs_review": False}
+    cab = {**ROW, "predicted_category": "Cab", "tier_abc": "A", "needs_review": False}
+    assert mark_misfits([salary, cab], HISTORY) == 1
+    assert is_uncertain(salary) and not is_uncertain(cab)
+
+
+def test_one_past_line_against_the_merchants_usual_way_is_contested():
+    past = [{**HISTORY[0], "descriptor": f"cinemax {w}"} for w in ("night", "matinee", "friday", "sunday")]
+    odd = {**HISTORY[0], "descriptor": "POS CINEMAX KIOSK", "category": "Snacks"}
+    row = {**ROW, "descriptor": "POS CINEMAX KIOSK", "predicted_category": "Snacks"}
+    assert mark_contested([row], past + [odd], []) == 1
+    assert mark_contested([{**row}], [odd], []) == 0
+
+
+def test_a_broad_group_is_questioned_once_when_the_evidence_names_its_member():
+    history = HISTORY + [{**HISTORY[2], "descriptor": "auto home", "category": "Transport", "category_parent": None}]
+    row = {**ROW, "descriptor": "CAB RECEIPT 9"}
+    broad = call("suggest_category", category="Transport", confidence="low", reason="r", evidence=["T"])
+    exact = call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["T"])
+    assert Agent(Script(broad, exact), history, [], [row]).investigate(row)["category"] == "Cab"
+    assert Agent(Script(broad, broad), history, [], [row]).investigate(row)["category"] == "Transport"
+
+
+def test_a_payment_gateway_is_not_a_merchant():
+    from core.merchant_memory import tokenize
+    assert tokenize("RAZ*KESTREL FOODS") == tokenize("PAYU*KESTREL FOODS") == ["kestrel", "foods"]
+    past = [{**HISTORY[0], "descriptor": "RAZ*CINEMAX"}]
+    assert ToolBox({**ROW, "descriptor": "RAZ*KESTREL"}, past, [], []).first_look()["closest_past_expenses"] == []
