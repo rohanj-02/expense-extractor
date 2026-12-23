@@ -7,11 +7,13 @@
 # Everything below `make test` is for running it on your own data (see README).
 
 PY   := uv run --extra dev python
+# Targets that run on your own data also read .env (variables you already exported win).
+OWN  := uv run $(if $(wildcard .env),--env-file .env,) --extra dev python
 PORT ?= 5001
 RUN_ARG = $(if $(RUN),--run $(RUN),)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup demo demo-run demo-ui test samples privacy-check \
+.PHONY: help setup demo demo-run demo-ui demo-record benchmark benchmark-live test agent agent-dev agent-eval samples privacy-check \
         auth introspect golden memory eval ingest extract match categorize stage commit \
         signoff review autopilot clean
 
@@ -30,7 +32,13 @@ help:
 	@echo "  make eval           score the categorizer on the sealed holdout (gates)"
 	@echo "  make autopilot      daily loop: ingest → parse → match → categorize → stage"
 	@echo "  make signoff        sign-off UI: review, approve, commit"
+	@echo "  make agent RUN=id   let the local agent investigate a run's uncertain rows"
+	@echo "  make agent-dev      compare agent models on folds of your training rows (MODELS=a,b)"
+	@echo "  make agent-eval     score the agent once on the sealed holdout"
 	@echo ""
+	@echo "  make demo-record    re-record the demo's agent turns with a live local model"
+	@echo "  make benchmark      score the agent on the synthetic benchmark (recorded turns)"
+	@echo "  make benchmark-live the same with your local model, recording its turns"
 	@echo "  make samples        regenerate tests/fixtures and demo/sample_data"
 	@echo "  make privacy-check  scan tracked files for personal data and secrets"
 
@@ -47,6 +55,16 @@ demo-run:
 demo-ui:
 	$(PY) -m demo.run_demo --serve-only --port $(PORT)
 
+demo-record:
+	$(PY) -m demo.record_agent
+
+# Synthetic agent benchmark (demo/benchmark/): invented data, not real-world accuracy.
+benchmark:
+	$(PY) -m demo.benchmark --score
+
+benchmark-live:
+	$(PY) -m demo.benchmark --score --live
+
 test:
 	EXPENSE_FIXTURE_MODE=1 $(PY) -m pytest tests/ -q
 
@@ -58,49 +76,59 @@ privacy-check:
 
 # --- Your own data ---------------------------------------------------------
 auth:
-	$(PY) scripts/auth.py
+	$(OWN) scripts/auth.py
 
 introspect:
-	$(PY) scripts/introspect_mm.py
+	$(OWN) scripts/introspect_mm.py
 
 # Labelled history: MM notes (core.golden) + statement↔MM pairs (core.statement_golden).
 golden:
-	$(PY) -m core.golden
-	$(PY) -m core.statement_golden
+	$(OWN) -m core.golden
+	$(OWN) -m core.statement_golden
 
 memory: golden
-	$(PY) -m core.memory
-	$(PY) -m core.merchant_memory
+	$(OWN) -m core.memory
+	$(OWN) -m core.merchant_memory
 
 eval: memory
-	$(PY) eval/run_eval.py --gate
+	$(OWN) eval/run_eval.py --gate
 
 ingest:
-	$(PY) -m core.ingest
+	$(OWN) -m core.ingest
 
 extract:
-	$(PY) -m core.extract $(RUN_ARG)
+	$(OWN) -m core.extract $(RUN_ARG)
 
 match:
-	$(PY) -m core.match $(RUN_ARG)
+	$(OWN) -m core.match $(RUN_ARG)
 
 categorize:
-	$(PY) -m core.categorize $(RUN_ARG)
+	$(OWN) -m core.categorize $(RUN_ARG)
 
 stage:
-	$(PY) -m core.stage $(RUN_ARG)
+	$(OWN) -m core.stage $(RUN_ARG)
 
 commit:
-	$(PY) -m core.commit $(RUN_ARG)
+	$(OWN) -m core.commit $(RUN_ARG)
 
 autopilot:
-	$(PY) scripts/autopilot.py $(if $(NO_INGEST),--no-ingest,) $(if $(YEAR),--year $(YEAR),)
+	$(OWN) scripts/autopilot.py $(if $(NO_INGEST),--no-ingest,) $(if $(YEAR),--year $(YEAR),)
+
+# The agent for uncertain rows. Needs Ollama and a tool-calling model (AGENT_MODEL).
+agent:
+	$(OWN) -m core.agent $(RUN_ARG)
+
+agent-dev:
+	$(OWN) eval/run_agent_eval.py --dev $(if $(MODELS),--model $(MODELS),)
+
+agent-eval:
+	$(OWN) eval/run_agent_eval.py
 
 signoff:
-	$(PY) -m web.signoff_app --port $(PORT) $(RUN_ARG)
+	$(OWN) -m web.signoff_app --port $(PORT) $(RUN_ARG)
 
 review:
-	$(PY) -m web.review_app --port $(or $(PORT),5000) $(RUN_ARG)
+	$(OWN) -m web.review_app --port $(or $(PORT),5000) $(RUN_ARG)
 
 # Removes only generated files: the demo workspace and derived golden/memory/eval artifacts.
 clean:

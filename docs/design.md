@@ -40,6 +40,14 @@ The rules every stage follows. Code comments cite these sections by name.
 
 Transfers are routed before the cascade (`config/transfer_rules.yaml` + card-tail detection).
 
+## Agent for uncertain rows
+1. It runs only on rows the cascade left unknown or in tier C, or whose merchant was filed in different ways before (contested), after staging (`core/agent.py`).
+2. It suggests, it never decides: its output goes in the row's `agent` field and changes nothing else.
+3. Its tools are read-only and local. It has no tool that sends, writes, fetches or approves.
+4. A suggestion must cite results its own searches returned, from a closed set of categories. Code checks this, not
+   the prompt.
+5. Model and prompt are chosen on dev folds of the training rows (`make agent-dev`); the holdout is for the final score.
+
 ## Eval integrity
 - The holdout is sealed. No rule, memory entry, alias or prompt may be derived from or tuned against it. Tune on a dev
   slice carved from train.

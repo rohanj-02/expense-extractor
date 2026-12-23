@@ -15,13 +15,15 @@ Real statements are not tidy tables. In practice each issuer needs its own small
 parser: transaction lines are free text, the debit/credit flag may exist only as a
 font colour, the product name may appear only on a later page, and summary boxes
 look a lot like transactions. A hook rebuilds each visual line from the PDF's
-characters, parses it, and then RECONCILES the parsed rows against the totals the
+characters and parses it. It can then RECONCILE the parsed rows against the totals the
 statement itself prints, so a parser that silently drops a row fails loudly instead.
+The generic table parser has no such check.
 
 This public repository ships one hook, `_parse_demo_card`, for the synthetic
-"Demo Bank" card statement in demo/sample_data/. It uses the same techniques as the
-production hooks (character-level line rebuild, colour-coded credits, totals
-reconciliation). Hooks for real banks are deliberately not published. To add one,
+"Demo Bank" card statement in demo/sample_data/. It rebuilds lines from characters and
+reads colour-coded credits, as the hooks for real banks do, and it reconciles totals on
+every run (the private hooks do that check in their tests). Hooks for real banks are
+deliberately not published. To add one,
 write a function with the same signature and register a distinctive lowercase
 string from the statement in ISSUER_HOOKS.
 """

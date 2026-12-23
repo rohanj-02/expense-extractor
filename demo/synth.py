@@ -226,6 +226,16 @@ MOCK_LLM = {
 }
 
 
+# What the rows the categorizer leaves uncertain really were (None: nobody could tell from the data).
+# Used to score the agent's suggestions in the demo summary; the pipeline never reads it.
+AGENT_TRUTH = {
+    "UPI PAYEE 1187 TRANSFER": "Movies",            # explained by an email outside the matcher's window
+    "UPI PAYEE 2234 SPLIT DINNER": "Eating out",
+    "POS NOODLE NEST 42": "Eating out",
+    "POS MYSTERY STORE 9": None,
+}
+
+
 def card_rows() -> list[tuple[int, str, float, bool]]:
     """(day, descriptor, amount, is_credit) in statement order."""
     rows = [(d, desc, amt, False) for d, desc, amt, _ in CARD_PURCHASES]
@@ -331,6 +341,12 @@ def _demo_emails() -> dict[str, bytes]:
             "demo-cardbill-1", "Demo Bank <cards@demobank.example>", "Payment received on your credit card",
             t(6, 9, 30), f"We have received your credit card bill payment of ₹{PREVIOUS_BALANCE:,.2f} "
                          f"for the card ending {CARD_TAIL}. Thank you.\n"),
+        # Explains the cryptic "UPI PAYEE 1187 TRANSFER" on the 23rd, but four days earlier: outside
+        # the matcher's two-day window, so only the agent's own search can find it.
+        "cinemax_group_booking.eml": _eml(
+            "demo-cinemax-1", "CineMax Plaza <bookings@cinemax.example>", "Your group booking is confirmed",
+            t(19, 18, 20), "Booking CX-1187: Friday night show, 6 seats.\nYour share is ₹1,500.00. "
+                           "Please send it by UPI to PAYEE 1187, who paid for the group.\n"),
         # Not in any statement: a newsletter with a price in it. Must not create an expense.
         "newsletter.eml": _eml(
             "demo-newsletter-1", "FreshKart <offers@freshkart.example>", "Weekend offers",
@@ -348,7 +364,7 @@ byte for byte, by `python -m demo.synth`.
 |---|---|
 | `statements/demo_card_{YEAR}-06.pdf` | A credit-card statement. Credits carry no Cr/Dr marker: they are printed in green, as some real issuers do. The parser reads the colour and reconciles its rows against the totals in the summary box. |
 | `statements/demo_savings_{YEAR}-06.pdf` | A savings-account statement as a ruled table, read by the generic table parser. **Password-protected** like a real e-statement: the password is `{PDF_PASSWORD}`. It pays the card bill (a transfer, not an expense) and withdraws cash. |
-| `emails/*.eml` | Transaction emails for the same month: an order with its resent copy and the bank's alert (one purchase, three emails), receipts, the card bill confirmation, and a newsletter that must not become an expense. |
+| `emails/*.eml` | Transaction emails for the same month: an order with its resent copy and the bank's alert (one purchase, three emails), receipts, the card bill confirmation, a group booking that explains a cryptic UPI payment four days later (found by the agent), and a newsletter that must not become an expense. |
 
 Upload either PDF in the sign-off UI (`make demo`, then "Upload a statement") to watch it
 being parsed, matched and categorized.
@@ -462,6 +478,7 @@ def build_world(root: Path, seed: int = 7, samples: Path | None = None) -> dict[
     truth.update({narr: label for _, narr, _, _, label in SAVINGS_ROWS})
     truth[CARD_PAYMENT[1]] = "transfer"
     _write(root / "demo" / "truth.json", json.dumps(truth, indent=2) + "\n")
+    _write(root / "demo" / "agent_truth.json", json.dumps(AGENT_TRUTH, indent=2) + "\n")
     n_history = sqlite3.connect(root / "data" / "demo.mmbak").execute(
         "SELECT COUNT(*) FROM ZINOUTCOME").fetchone()[0]
     return {"history_rows": n_history, "statements": len(pdfs),

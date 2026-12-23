@@ -9,6 +9,8 @@ A single local web app for the HUMAN sign-off half of Expense Extractor:
   3. Every transaction is shown for REVIEW: parsed date/amount/account, the raw
      STATEMENT LINE it came from, the predicted category (a full editable picker), the
      tier/confidence, and the ENRICHED EMAIL it matched (subject/sender/snippet) if any.
+     Rows that are still uncertain can be investigated by the local agent (core/agent.py),
+     which searches past expenses and emails and suggests a category with its evidence.
   4. Approve / reject / re-tag each one, then COMMIT — approved rows are written into a
      COPY of the MM DB + a CSV import file. NOTHING auto-commits (docs/design.md, Locked decisions); the
      original .mmbak is never touched; rows already in MM are revealed but de-duplicated.
@@ -167,15 +169,17 @@ def _render_summary() -> str:
     if not path.exists():
         return ""
     s = json.loads(path.read_text(encoding="utf-8"))
-    m = s.get("metrics", {})
+    m, ag = s.get("metrics", {}), s.get("agent", {})
     correct = sum(x.get("correct", 0) for x in s.get("statements", []))
     scored = sum(x.get("scored", 0) for x in s.get("statements", []))
     tiles = [
         (str(s.get("statement_rows", "—")), "statement rows parsed",
-         f'from {s.get("world", {}).get("statements", "?")} PDFs, reconciled against their totals'),
+         f'from {s.get("world", {}).get("statements", "?")} PDFs; the card one is reconciled to its totals'),
         (f'{s.get("emails_linked", "—")} / {s.get("emails", "—")}', "emails linked to a row",
          f'{s.get("expenses_created_by_email", 0)} expenses created by email: statements are the truth'),
         (f"{correct} / {scored}", "rows right before review", "unknowns are flagged, never guessed"),
+        (f'{ag.get("suggested", 0)} / {ag.get("investigated", 0)}', "uncertain rows with an agent suggestion",
+         f'{ag.get("suggested_right", 0)} right; it only suggests, you decide'),
         (_pct(m.get("category_accuracy")), "category accuracy", f'sealed holdout, n={m.get("evaluated", "?")}'),
         (_pct(m.get("tier_a_precision")), "tier-A precision", "the rows a reviewer may wave through"),
         (_pct(m.get("match_f1")), "email match F1",
@@ -184,10 +188,11 @@ def _render_summary() -> str:
     cells = "".join(f'<div class="kpi"><div class="kv">{html.escape(v)}</div>'
                     f'<div class="kl">{html.escape(l)}</div><div class="ks">{html.escape(sub)}</div></div>'
                     for v, l, sub in tiles)
+    bench = _render_benchmark(s["agent_benchmark"]) if s.get("agent_benchmark") else ""
     return ('<section class="card"><h2>Demo run: synthetic data</h2>'
-            '<p class="sub">Two mock statements and eight emails went through the real pipeline. '
+            f'<p class="sub">Two mock statements and {s.get("emails", "some")} emails went through the real pipeline. '
             'Open a statement below to review it row by row.</p>'
-            f'<div class="kpis">{cells}</div></section>')
+            f'<div class="kpis">{cells}</div></section>' + bench)
 
 
 def _render_runs() -> str:
@@ -240,7 +245,66 @@ def _render_email_cell(r: dict) -> str:
             f'<div class="edate">{edate}</div></div>')
 
 
+def _render_benchmark(b: dict) -> str:
+    """The agent benchmark (demo/benchmark.py). Always labelled as synthetic: it is not a real-world score."""
+    def bar(label: str, share: float, right: int, cls: str) -> str:
+        return (f'<div class="bar"><span class="bl">{label}</span><span class="track"><span class="fill {cls}" '
+                f'style="width:{share * 100:.0f}%"></span></span><b>{_pct(share)}</b>'
+                f'<span class="sub">{right} of {b["rows"]}</span></div>')
+    words = {"familiar": "A merchant from the history", "receipt": "New merchant; an email shows what was bought",
+             "mixed": "Marketplace filed in different ways; the receipt decides",
+             "renamed": "Known payee under another name; past expenses explain it",
+             "no evidence": "Nothing explains it: the agent should say so"}
+    rows = "".join(f'<tr><td>{html.escape(words.get(k, k))}</td><td class="amt">{v["rows"]}</td>'
+                   f'<td class="amt">{v["right_before"]}</td><td class="amt"><b>{v["right_after"]}</b></td></tr>'
+                   for k, v in (b.get("by_kind") or {}).items())
+    return ('<section class="card"><h2>What the agent adds <span class="synth">synthetic demo data</span></h2>'
+            f'<p class="sub">Test accuracy on {b["rows"]} invented June expenses, after learning from {b["train_rows"]} invented '
+            'ones from January to May. The data was written to show what the agent can do, so this is '
+            '<b>not a real-world score</b>; the README reports real-data results separately.</p>'
+            + bar("Categorizer alone", b["accuracy_before"], b["correct_before"], "off")
+            + bar("With the agent's suggestions", b["accuracy_after"], b["correct_after"], "on") +
+            '<table class="runs bench"><thead><tr><th>Kind of test row</th><th class="amt">rows</th>'
+            f'<th class="amt">right alone</th><th class="amt">right with agent</th></tr></thead><tbody>{rows}</tbody></table>'
+            f'<p class="sub">Model: {html.escape(str(b.get("model")))}, replayed from a recording; its searches run for real. '
+            'Data: <code>demo/benchmark/</code></p></section>')
+
+
+_TOOL_WORDS = {"first_look": "first look", "search_past_expenses": "past expenses", "search_emails": "emails",
+               "nearby_transactions": "nearby transactions", "suggest_category": "suggestion"}
+
+
+def _render_agent(r: dict) -> str:
+    """What the agent (core/agent.py) found for this row: a suggestion to accept, or why there is none.
+    Everything it says is escaped: it can quote email text."""
+    a = r.get("agent")
+    if not a:
+        return ""
+    def step(s: dict) -> str:
+        if s.get("tool") == "first_look":
+            return f'<li>first look: {s.get("matches", 0)} receipts and past expenses</li>'
+        what = ", ".join(str(v) for v in (s.get("args") or {}).values() if v not in ("", None))
+        found = s.get("error") or f'{s.get("matches", 0)} found'
+        return f'<li>{_TOOL_WORDS.get(s.get("tool"), "?")}: {html.escape(what or "all")} → {html.escape(str(found))}</li>'
+    steps = a.get("steps") or []
+    trail = (f'<details><summary>{len(steps)} step{"" if len(steps) == 1 else "s"} · '
+             f'{html.escape(str(a.get("model") or ""))}</summary><ol>{"".join(map(step, steps))}</ol></details>')
+    reason = f'<div class="areason">{html.escape(str(a.get("reason") or ""))}</div>'
+    if a.get("status") != "suggested":
+        head = "Agent failed" if a.get("status") == "error" else "Agent: no suggestion"
+        return f'<div class="agent none"><b>{head}</b>{reason}{trail}</div>'
+    cited = "".join(f'<li><b>{html.escape(e["kind"])}</b> {html.escape(e["text"][:140])}</li>'
+                    for e in a.get("evidence") or [])
+    says = "agrees with" if a.get("category_uid") and a["category_uid"] == r.get("final_category_uid") else "suggests"
+    return (f'<div class="agent"><div>Agent {says} <b>{html.escape(str(a["category"]))}</b> '
+            f'<span class="conf {html.escape(str(a["confidence"]))}">{html.escape(str(a["confidence"]))}</span> '
+            f'<button class="use" data-uid="{html.escape(str(a.get("category_uid") or ""))}" '
+            f'onclick="useSuggestion(this)">Use</button></div>'
+            f'{reason}<ul>{cited}</ul>{trail}</div>')
+
+
 def _render_review(run_dir: Path) -> str:
+    from core.agent import needs_agent
     staged = _load_staged(run_dir)
     rep = _STATE.get("report") or {}
     n = len(staged)
@@ -248,7 +312,8 @@ def _render_review(run_dir: Path) -> str:
     n_mm = sum(1 for r in staged if r.get("already_in_mm"))
     n_unknown = sum(1 for r in staged if r.get("needs_review") and not r.get("final_category_uid"))
     n_email = sum(1 for r in staged if r.get("email_matched"))
-    n_a = sum(1 for r in staged if r["tier_abc"] == "A" and not r.get("already_in_mm"))
+    # A merchant filed in different ways before is never waved through in bulk, even on an exact match.
+    n_a = sum(1 for r in staged if r["tier_abc"] == "A" and not r.get("already_in_mm") and not r.get("contested"))
 
     rows_html = []
     for r in staged:
@@ -258,23 +323,25 @@ def _render_review(run_dir: Path) -> str:
         transfer = ' <span class="xfer">⇄ transfer</span>' if r.get("is_transfer") else ""
         unkflag = ' <span class="needtag">⚠ unknown — tag me</span>' if needs_tag else ""
         mmflag = ' <span class="mmpill">✓ already in MM</span>' if in_mm else ""
+        mixed = ' <span class="roll">filed in different ways before</span>' if r.get("contested") else ""
         rolled = (f' <span class="roll">↑ from {html.escape(str(r.get("rolled_up_from")))}</span>'
                   if r.get("rolled_up_from") else "")
         decision = r.get("decision", "pending")
         cls = "row " + decision + (" needtag" if needs_tag else "") + (" inmm" if in_mm else "")
         amt = r.get("amount", 0)
         rows_html.append(f"""
-        <tr data-zuid="{html.escape(r['zuid'])}" data-tier="{r['tier_abc']}"
+        <tr data-zuid="{html.escape(r['zuid'])}" data-tier="{r['tier_abc']}" data-contested="{'1' if r.get('contested') else '0'}"
             data-needtag="{'1' if needs_tag else '0'}" data-inmm="{'1' if in_mm else '0'}" class="{cls}">
           <td class="dt">{html.escape(r.get('date_iso',''))}<br>
               <span class="acct">{html.escape(r.get('account',''))}</span></td>
           <td class="amt">₹{amt:,.2f}<br><span class="ty">{html.escape(r.get('type',''))}</span></td>
           <td class="desc"><div class="line">{html.escape(r.get('descriptor',''))}</div>
-              {mmflag}{transfer}{unkflag}{rolled}
+              {mmflag}{transfer}{unkflag}{mixed}{rolled}
               <div class="rat">{html.escape(r.get('rationale',''))}</div></td>
           <td class="cat">
             <select class="catsel">{_category_options(r.get('final_category_uid'))}</select>
             <span class="badge" style="background:{badge}">{html.escape(r['tier'])}·{r['tier_abc']} {r.get('confidence',0):.2f}</span>
+            {_render_agent(r)}
           </td>
           <td class="em">{_render_email_cell(r)}</td>
           <td class="fb">
@@ -294,8 +361,15 @@ def _render_review(run_dir: Path) -> str:
             .replace("{{N}}", str(n)).replace("{{NNEW}}", str(n_new))
             .replace("{{NMM}}", str(n_mm)).replace("{{NUNK}}", str(n_unknown))
             .replace("{{NEMAIL}}", str(n_email)).replace("{{NA}}", str(n_a))
+            .replace("{{NAGENT}}", str(sum((r.get("agent") or {}).get("status") == "suggested" for r in staged)))
+            .replace("{{INVESTIGATE}}", _investigate_button(sum(map(needs_agent, staged))))
             .replace("{{RUN}}", html.escape(run_dir.name))
             .replace("{{ROWS}}", table))
+
+
+def _investigate_button(n: int) -> str:
+    return (f'<button class="ghost" id="investigate" onclick="investigate({n})">Investigate uncertain ({n})</button>'
+            if n else "")
 
 
 # ---------------------------------------------------------------------------
@@ -345,6 +419,14 @@ _STYLE = """
  tr.approved{background:#e9f6ec}tr.rejected{background:#fbe9e9;opacity:.6}
  tr.needtag{background:#fff8e6}tr.needtag.approved{background:#e9f6ec}
  tr.inmm{opacity:.62}
+ .agent{margin-top:8px;max-width:330px;font-size:12px;font-weight:400;color:#1f2328;background:#fbf7ff;border:1px solid #dcc9f7;border-radius:6px;padding:7px 9px}
+ .agent.none{background:#f6f8fa;border-color:#d8dee4;color:#57606a}
+ .agent ul,.agent ol{margin:4px 0 0;padding-left:16px;color:#57606a}.areason{margin-top:3px}
+ .agent details{margin-top:4px;color:#57606a}.agent summary{cursor:pointer}
+ .conf{border-radius:9px;padding:0 7px;font-size:11px;background:#eaeef2;color:#57606a}
+ .conf.high{background:#dafbe1;color:#116329}.conf.medium{background:#fff1c2;color:#7a5c00}
+ .use{padding:1px 9px;font-size:12px;border-color:#8250df;color:#8250df}.use.on{background:#8250df;color:#fff}
+ .pag{background:#f3e8ff;color:#6639ba}
  #msg{padding:6px 12px;border-radius:6px}
  .drop{max-width:560px;margin:50px auto;background:#fff;border:1px solid #d0d7de;border-radius:12px;padding:34px;text-align:center}
  .drop h1{font-size:19px}.drop p{color:#57606a}
@@ -354,11 +436,17 @@ _STYLE = """
  .card{background:#fff;border:1px solid #d0d7de;border-radius:12px;padding:18px 20px}
  .card h2{font-size:16px;margin:0 0 6px}
  .card.drop{max-width:none;margin:0;text-align:left}
- .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+ .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin-top:12px}
  .kpi{border:1px solid #eaeef2;border-radius:10px;padding:10px 12px;background:#f6f8fa}
  .kv{font-size:22px;font-weight:650;font-variant-numeric:tabular-nums}
  .kl{font-size:12px;font-weight:600;margin-top:2px}.ks{font-size:11px;color:#57606a;margin-top:3px}
  table.runs td,table.runs th{position:static}
+ .synth{background:#fff1c2;color:#7a5c00;border-radius:11px;padding:2px 9px;font-size:12px;font-weight:600;margin-left:6px}
+ .bar{display:flex;align-items:center;gap:10px;margin:10px 0}.bl{width:200px;font-size:13px}
+ .bar b{width:48px;text-align:right;font-variant-numeric:tabular-nums}.bar .sub{width:80px}
+ .track{flex:1;height:14px;background:#eaeef2;border-radius:7px;overflow:hidden}
+ .fill{display:block;height:100%}.fill.off{background:#8c959f}.fill.on{background:#8250df}
+ .bench{margin-top:14px}.bench td{padding:6px 11px}
  table.runs a{color:#0969da;text-decoration:none}
  .legend{font-size:12px;color:#57606a;padding:8px 18px;background:#fff;border-bottom:1px solid #eaeef2}
  .lg{color:#fff;border-radius:8px;padding:0 6px;font-size:11px}.lg.a{background:#1a7f37}
@@ -395,11 +483,13 @@ _REVIEW_PAGE = """<!doctype html><html><head><meta charset="utf-8">
   <span class="pill pmm">{{NMM}} already in MM</span>
   <span class="pill punk">{{NUNK}} unknown → tag</span>
   <span class="pill pem">{{NEMAIL}} email-enriched</span>
+  <span class="pill pag">{{NAGENT}} suggested by agent</span>
   <span id="msg"></span>
   <span style="flex:1"></span>
   <a class="btn ghost" href="/">← All statements</a>
   <a class="btn ghost" href="/file/{{RUN}}" target="_blank">View statement</a>
   <button class="ghost" onclick="filterUnknown()">Show unknown</button>
+  {{INVESTIGATE}}
   <button class="ghost" onclick="approveTierA()">Approve new Tier-A ({{NA}})</button>
   <button onclick="save()">Save</button>
   <button class="primary" onclick="commit()">Save &amp; Commit</button>
@@ -407,7 +497,8 @@ _REVIEW_PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <div class="legend">Confidence tiers: <b class="lg a">A</b> exact match with your history or an
  alias you confirmed · <b class="lg b">B</b> a rule, merchant token or close neighbour ·
  <b class="lg c">C</b> low confidence: the default is rolled up to the parent category for you to narrow.
- Nothing is committed until you approve it.</div>
+ For uncertain rows an <b>agent</b> can search your past expenses and emails and suggest a category;
+ "Use" only fills the picker. Nothing is committed until you approve it.</div>
 <table>
  <thead><tr><th>Date / Account</th><th>Amount</th><th>Statement entry</th>
    <th>Category</th><th>Enriched email</th><th>Feedback</th><th>Sign-off</th></tr></thead>
@@ -418,7 +509,7 @@ function setDecision(btn,val){let tr=btn.closest('tr');tr.dataset.decision=val;
   tr.classList.remove('approved','rejected');tr.classList.add(val);
   tr.querySelector('.state').textContent=val;}
 function approveTierA(){document.querySelectorAll('tr.row').forEach(tr=>{
-  if(tr.dataset.tier==='A' && tr.dataset.inmm!=='1'){tr.dataset.decision='approved';
+  if(tr.dataset.tier==='A' && tr.dataset.inmm!=='1' && tr.dataset.contested!=='1'){tr.dataset.decision='approved';
   tr.classList.add('approved');tr.querySelector('.state').textContent='approved';}});}
 let _unkOnly=false;
 function filterUnknown(){_unkOnly=!_unkOnly;document.querySelectorAll('tr.row').forEach(tr=>{
@@ -426,6 +517,12 @@ function filterUnknown(){_unkOnly=!_unkOnly;document.querySelectorAll('tr.row').
 function untaggedApproved(){let n=0;document.querySelectorAll('tr.row').forEach(tr=>{
   let dec=tr.dataset.decision||tr.querySelector('.state').textContent;
   if(dec==='approved' && !tr.querySelector('.catsel').value)n++;});return n;}
+function useSuggestion(btn){let sel=btn.closest('tr').querySelector('.catsel');
+  sel.value=btn.dataset.uid;btn.classList.add('on');btn.textContent='Used';}
+async function investigate(n){let b=document.getElementById('investigate');b.disabled=true;
+  b.textContent='Investigating '+n+' rows…';let j=await post('/agent');
+  if(j.error){flash('Agent: '+j.error,false);b.disabled=false;b.textContent='Try again ('+n+')';return;}
+  location.reload();}
 function toggleFlag(el){el.classList.toggle('on');}
 function collect(){let d={};document.querySelectorAll('tr.row').forEach(tr=>{
   let z=tr.dataset.zuid,dec=tr.dataset.decision||tr.querySelector('.state').textContent;
@@ -552,6 +649,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/save":
                 n = self._save_decisions(self._read_json())
                 self._send(200, json.dumps({"saved": n}), "application/json")
+            elif path == "/agent":
+                self._save_decisions(self._read_json())
+                from core.agent import run_agent
+                rep = run_agent(_STATE["run_dir"])
+                if rep["status"] == "unavailable":
+                    rep["error"] = "no local model. Start Ollama and check AGENT_MODEL (see README)."
+                self._send(200, json.dumps(rep), "application/json")
             elif path == "/commit":
                 self._save_decisions(self._read_json())
                 from core.commit import run_commit
@@ -560,7 +664,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._send(404, json.dumps({"error": "not found"}), "application/json")
         except Exception as exc:
-            if path in ("/save", "/commit"):
+            if path in ("/save", "/commit", "/agent"):
                 self._send(200, json.dumps({"error": str(exc)}), "application/json")
             else:
                 self._send(200, _render_upload(f"Error: {exc}"))

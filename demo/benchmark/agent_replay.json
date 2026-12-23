@@ -1,0 +1,1097 @@
+{
+ "model": "gpt-oss:20b",
+ "turns": {
+  "ACH LITTLEOAKS FEES 3307": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Childcare",
+        "confidence": "high",
+        "evidence": [
+         "H1",
+         "H2",
+         "H3",
+         "H4"
+        ],
+        "reason": "Same merchant and amount as previous childcare payments."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ACH SAFEHARBORINS 20931": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Insurance",
+        "confidence": "high",
+        "evidence": [
+         "H1",
+         "H2",
+         "H3",
+         "H4"
+        ],
+        "reason": "Same merchant and amount as previous insurance payments."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "AUTOPAY KORALFIT 8812": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Gym",
+        "confidence": "high",
+        "evidence": [
+         "H1",
+         "H2",
+         "H3",
+         "H4"
+        ],
+        "reason": "Recurring monthly gym membership with same amount and merchant."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "IMPS 7718 SITA K": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 2400,
+        "text": "SITA"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 2400,
+        "text": "SITA"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\"category\":\"Music lessons\",\"confidence\":\"high\",\"evidence\":[\"H1\",\"H2\",\"H3\",\"H4\",\"H5\"],\"reason\":\"Recurring payments of 2400 INR to SITA match previous piano lessons.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Music lessons",
+        "confidence": "high",
+        "evidence": [
+         "H1",
+         "H2",
+         "H3",
+         "H4",
+         "H5"
+        ],
+        "reason": "Recurring payments of 2400 INR to SITA match previous piano lessons."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "POS BLUELAUNDRYSVC 77": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 640,
+        "text": "BLUELAUNDRYSVC"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 640,
+        "text": "BLUELAUNDRYSVC"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 640,
+        "text": "BLUELAUNDRY"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Laundry",
+        "confidence": "high",
+        "evidence": [
+         "H1",
+         "H2",
+         "H3",
+         "H4",
+         "H5"
+        ],
+        "reason": "Same merchant previously filed as Laundry"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD QUICKBITE NORTHGATE 2191": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Ordering in",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H1",
+         "H3",
+         "H4"
+        ],
+        "reason": "Receipt shows food items and past similar merchant filings as Ordering in."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD QUICKBITE OLDTOWN 5242": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Quick commerce",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H2",
+         "H3"
+        ],
+        "reason": "Receipt shows grocery items delivered via QuickBite, matching past Quick commerce entries."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM QV DIGITAL SERVICES 9031": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Courses",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows payment for an online course."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM TRKBK SOLUTIONS 5527": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Trains",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows train ticket for ₹1,265"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "POS NOODLE NEST NORTHGATE 960": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 476.15,
+        "text": "Noodle Nest"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Eating out",
+        "confidence": "high",
+        "evidence": [
+         "H1",
+         "H2",
+         "H3",
+         "H4",
+         "H5",
+         "H6"
+        ],
+        "reason": "All past Noodle Nest transactions were filed as Eating out"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM BRIGHTWAY IMPEX 3018": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Electronics",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows headphones purchase"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM HLM TRADING CO 2290": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Home goods",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows home goods items purchased from Nestwell for the same amount."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM QUICKBITE RIVERSIDE 9012": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Ordering in",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H3",
+         "H4"
+        ],
+        "reason": "Receipt shows an online QuickBite order for ₹764.84, matching past Ordering in entries for QuickBite. The program’s previous Quick commerce label is overridden by the receipt evidence."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM NIMBUS RETAIL LLP 4410": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 2349,
+        "text": "NIMBUS"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 2349,
+        "text": "NIMBUS"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"type\": \"no_suggestion\",\n  \"reason\": \"No prior expense or email evidence links the merchant \\\"ECOM NIMBUS RETAIL LLP\\\" to a specific category, and the available receipt is for a different merchant (TailTown). Without additional context, a confident category cannot be assigned.\"\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"type\": \"no_suggestion\",\n  \"reason\": \"No prior expense or email evidence links the merchant \\\"ECOM NIMBUS RETAIL LLP\\\" to a specific category, and the available receipt is for a different merchant (TailTown). Without additional context, a confident category cannot be assigned.\"\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"type\": \"no_suggestion\",\n  \"reason\": \"No prior expense or email evidence links the merchant \\\"ECOM NIMBUS RETAIL LLP\\\" to a specific category, and the available receipt is for a different merchant (TailTown). Without additional context, a confident category cannot be assigned.\"\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"type\": \"no_suggestion\",\n  \"reason\": \"No prior expense or email evidence links the merchant \\\"ECOM NIMBUS RETAIL LLP\\\" to a specific category, and the available receipt is for a different merchant (TailTown). Without additional context, a confident category cannot be assigned.\"\n}"
+   }
+  ],
+  "CARD SHOPSPHERE HILLSIDE 4398": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 987.1,
+        "text": "ShopSphere"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 987.1,
+        "text": "ShopSphere"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\"category\":\"Books\",\"confidence\":\"high\",\"evidence\":[\"E1\",\"H9\"],\"reason\":\"The email and past expense show a book purchase.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Books",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H9"
+        ],
+        "reason": "The email and past expense show a book purchase."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM SHOPSPHERE HILLSIDE 8080": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Electronics",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H2",
+         "H3"
+        ],
+        "reason": "Receipt shows USB‑C charger, past similar merchant filed as Electronics."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD SHOPSPHERE OLDTOWN 2346": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Home goods",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H1"
+        ],
+        "reason": "Receipt shows cookware, past similar merchant filed as Electronics but cookware fits Home goods."
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Home goods",
+        "confidence": "low",
+        "evidence": [
+         "T"
+        ],
+        "reason": "Merchant sells cookware; no prior Home goods filing, but receipt indicates home goods."
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Home goods",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows a steel saucepan purchase, indicating home goods."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD SHOPSPHERE HILLSIDE 4501": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Books",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows a hardcover book purchase."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD SOLACE ENTERPRISES 6605": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 1575,
+        "text": "SOLACE"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 1575,
+        "text": "SOLACE"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\"category\":\"Gifts\",\"confidence\":\"high\",\"evidence\":[\"E1\"],\"reason\":\"The email indicates a birthday bouquet with a gift card was delivered for ₹1,575, matching the transaction amount.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Gifts",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "The email indicates a birthday bouquet with a gift card was delivered for ₹1,575, matching the transaction amount."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "IMPS TRF 6640": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 915,
+        "text": ""
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 915,
+        "text": ""
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"suggest_category\": {\n    \"category\": \"Quick commerce\",\n    \"confidence\": \"high\",\n    \"evidence\": [\"E1\"],\n    \"reason\": \"The email dated 2026‑06‑07 shows an order of groceries (washing powder, bananas) for ₹912.21, which matches the transaction amount. This indicates the payment was for a quick‑delivery grocery purchase.\"\n  }\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Quick commerce",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "The email dated 2026‑06‑07 shows an order of groceries (washing powder, bananas) for ₹912.21, which matches the transaction amount. This indicates the payment was for a quick‑delivery grocery purchase."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD VERDANT CONCEPTS 1172": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Pharmacy",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows prescription order and medical items."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM QUICKBITE OLDTOWN 4298": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Ordering in",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H1",
+         "H4"
+        ],
+        "reason": "Receipt and past similar merchant filings indicate food was ordered online."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "NEFT OUTWARD 5512": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 2750,
+        "text": "NEFT"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 2750,
+        "text": "NEFT"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\"reason\":\"No evidence from past expenses, emails, or receipts points to a specific category for this NEFT OUTWARD transaction. The person should review the purpose of the transfer and decide on an appropriate category.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "no_suggestion",
+       "arguments": {
+        "reason": "The NEFT OUTWARD transaction lacks supporting receipts, emails, or past expense patterns to confidently assign a category. The user should determine the appropriate category based on the transaction’s purpose."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "POS MERIDIAN AGENCIES 7743": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 1140,
+        "text": "MERIDIAN"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 1140,
+        "text": "MERIDIAN"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"category\": \"Eating out\",\n  \"confidence\": \"high\",\n  \"evidence\": [\n    \"H1\",\n    \"H2\",\n    \"H3\",\n    \"H4\",\n    \"H5\",\n    \"H6\",\n    \"T\"\n  ],\n  \"reason\": \"The merchant name \\\"MERIDIAN\\\" matches multiple past transactions that were consistently filed as Eating out, and the transaction type is POS, typical for a cafe or restaurant.\"\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Eating out",
+        "confidence": "high",
+        "evidence": [
+         "H1",
+         "H2",
+         "H3",
+         "H4",
+         "H5",
+         "H6",
+         "T"
+        ],
+        "reason": "The merchant name \"MERIDIAN\" matches multiple past transactions that were consistently filed as Eating out, and the transaction type is POS, typical for a cafe or restaurant."
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Books",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "T"
+        ],
+        "reason": "Receipt E1 shows the purchase of books for ₹1,140.00, matching the transaction amount and date."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD ASHWOOD HOSPITALITY PVT 118": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Hotels",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows booking for 2 nights at Ashwood Hospitality, matching the amount."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "POS SHOPSPHERE LAKEVIEW 4630": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Home goods",
+        "confidence": "low",
+        "evidence": [
+         "H3",
+         "E1"
+        ],
+        "reason": "The receipt shows a desk lamp, which is a home goods item, and a previous similar transaction (H3) was filed as Home goods."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM OMNIPAY MERCHANT 8154": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 2198,
+        "text": "ECOM OMNIPAY"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 2198,
+        "text": "ECOM OMNIPAY"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\"category\":\"Clothes\",\"confidence\":\"high\",\"evidence\":[\"E1\"],\"reason\":\"Receipt shows purchase of linen shirts\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Clothes",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "Receipt shows purchase of linen shirts"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "CARD MISC CHARGE 0091": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 1980,
+        "text": ""
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 1980,
+        "text": ""
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"type\": \"no_suggestion\",\n  \"reason\": \"No past expenses, receipts, or emails provide evidence to categorize this miscellaneous card charge.\"\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"type\": \"no_suggestion\",\n  \"reason\": \"No past expenses, receipts, or emails provide evidence to categorize this miscellaneous card charge.\"\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "{\n  \"type\": \"no_suggestion\",\n  \"reason\": \"No past expenses, receipts, or emails provide evidence to categorize this miscellaneous card charge.\"\n}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "no_suggestion",
+       "arguments": {
+        "reason": "No evidence to categorize the miscellaneous card charge."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "ECOM QUICKBITE NORTHGATE 4004": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Ordering in",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H1",
+         "H3",
+         "H4"
+        ],
+        "reason": "Receipt shows food items and past similar entries were filed as Ordering in."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "POS SHOPSPHERE LAKEVIEW 5377": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Electronics",
+        "confidence": "high",
+        "evidence": [
+         "E1",
+         "H1",
+         "H2"
+        ],
+        "reason": "Receipt shows Bluetooth speaker, past similar merchant filed as Electronics."
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

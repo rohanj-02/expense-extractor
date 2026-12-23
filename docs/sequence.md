@@ -1,13 +1,13 @@
 # Sequence flows
 
-Four flows cover the system: the demo run, a statement uploaded in the sign-off UI, sign-off and commit,
-and the life of one purchase across a statement and three emails.
+Five flows cover the system: the demo run, a statement uploaded in the sign-off UI, the agent investigating
+an uncertain row, sign-off and commit, and the life of one purchase across a statement and three emails.
 
 ## 1. `make demo`
 
 `demo/run_demo.py` copies the code into a throwaway workspace (`.demo/`), so every stage's project root is
 that workspace and the repository's own `data/` is never touched. Gmail runs in fixture mode and the LLM
-replays recorded replies, so nothing needs an account or the network.
+replays recorded replies, as do the agent's model turns, so nothing needs an account or the network.
 
 ```mermaid
 sequenceDiagram
@@ -31,7 +31,7 @@ sequenceDiagram
     end
     loop each mock statement PDF
         Demo->>Pipe: python -m core.pipeline <pdf> --run <pdf name>
-        Pipe->>WS: data/runs/<pdf name>/staged.jsonl + report.json
+        Pipe->>WS: data/runs/<pdf name>/staged.jsonl + report.json<br/>(with agent suggestions on uncertain rows)
     end
     Demo->>Demo: score staged rows against demo/truth.json
     Demo->>WS: data/runs/demo_summary.json
@@ -65,8 +65,8 @@ sequenceDiagram
     Pipe->>Acc: resolve_account(text)
     Acc-->>Pipe: the one account whose statement_match is in the text (ambiguous → error)
     Pipe->>PDF: parse(file, password)
-    PDF->>PDF: detect issuer hook → rebuild lines from characters,<br/>read credits from colour, reconcile with printed totals
-    PDF-->>Pipe: statement rows (or a reconciliation error)
+    PDF->>PDF: issuer hook: rebuild lines, read credits from colour,<br/>reconcile with printed totals (or use the generic table parser)
+    PDF-->>Pipe: statement rows (or an error, if a hook's totals disagree)
     Pipe->>MM: rows for the same account, amount (whole rupee) and date ±3 days
     MM-->>Pipe: rows already recorded → flagged "already in MM"
     Pipe->>Enr: enrich_transactions(rows, cached email signals)
@@ -80,12 +80,53 @@ sequenceDiagram
         end
     end
     Pipe->>Stage: run_stage(run_dir)
-    Stage-->>Pipe: staged.jsonl (tier-C rows default to the parent; unknowns flagged)
+    Stage-->>Pipe: staged.jsonl (tier-C rows default to the parent, unknowns flagged)
     Pipe-->>UI: report.json
     UI-->>User: 303 → /run/<id>: every row with its statement line,<br/>category, tier badge and the email that explains it
 ```
 
-## 3. Sign-off and commit
+## 3. The agent investigates an uncertain row
+
+Runs when you press **Investigate uncertain** (or with `PIPELINE_AGENT=1`, as the demo does). The example is
+the demo's `UPI PAYEE 1187 TRANSFER`: the email that explains it is four days older than the payment, outside
+the fixed matcher's two-day window.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor User as You (browser)
+    participant UI as web/signoff_app.py
+    participant Agent as core/agent.py
+    participant Model as local model (Ollama)
+    participant Tools as ToolBox (read-only)
+
+    User->>UI: POST /agent
+    UI->>Agent: run_agent(run_dir)
+    loop each row that is unknown, tier C or contested
+        Agent->>Tools: first look: receipts for the amount, closest past expenses
+        Agent->>Model: the statement line, amount, date, first look + tool list
+        loop at most 6 turns
+            Model-->>Agent: search_emails(amount = 1500)
+            Agent->>Tools: run the search
+            Tools-->>Agent: E1: group booking, "send ₹1,500.00 to PAYEE 1187"
+            Agent->>Model: the results, with their ids
+        end
+        Model-->>Agent: suggest_category(Movies, reason, evidence = [E1])
+        Agent->>Agent: check: known category? ids really returned?<br/>past expenses agree? cap the confidence
+        alt accepted
+            Agent->>Agent: store it in the row's agent field
+        else rejected
+            Agent->>Model: what was wrong (it may try again)
+        else nothing found, or out of turns
+            Agent->>Agent: store "no suggestion" and the reason
+        end
+    end
+    Agent-->>UI: counts
+    UI-->>User: each suggestion with its evidence and a "Use" button
+    User->>UI: Use → fills the category picker, then approve as usual
+```
+
+## 4. Sign-off and commit
 
 ```mermaid
 sequenceDiagram
@@ -119,7 +160,7 @@ sequenceDiagram
 Pending, rejected and still-unknown rows are never written. Re-running commit is safe: duplicates are
 skipped by ZUID.
 
-## 4. One purchase, four sources, one expense
+## 5. One purchase, four sources, one expense
 
 A ₹1,449 online order in the demo produces one statement line and three emails.
 

@@ -9,7 +9,8 @@
 3. **Never write a guess silently.** A person approves every row before commit; rows nobody can place are
    flagged, not guessed.
 4. **Local and private.** No cloud API sees transaction data. Gmail access is read-only.
-5. **Reproducible.** Same inputs, same outputs, byte for byte, so evaluation numbers mean something.
+5. **Reproducible.** Same inputs, same outputs, byte for byte, so evaluation numbers mean something. The
+   optional model steps run at temperature 0 with a fixed seed, which is close to that but not a guarantee.
 
 ## System context
 
@@ -22,7 +23,7 @@ flowchart LR
     end
     subgraph local["Your machine"]
         P["Expense Extractor<br/>pipeline + sign-off UI"]
-        OL["Ollama<br/>optional local LLM"]
+        OL["Ollama<br/>optional local models:<br/>LLM tier and agent"]
     end
     subgraph outputs["Outputs"]
         COPY[("Copy of the backup<br/>with approved rows")]
@@ -67,6 +68,7 @@ flowchart TB
     subgraph signoff["staging and sign-off"]
         PIPE["core/pipeline.py<br/>one statement → staged rows"]
         STAGE["core/stage.py<br/>review records, tier-C roll-up, unknowns"]
+        AGENT["core/agent.py<br/>investigates uncertain rows,<br/>suggests with evidence"]
         UI["web/signoff_app.py<br/>stdlib http.server on 127.0.0.1"]
         COMMIT["core/commit.py<br/>DB copy + CSV, dedup, double entry"]
     end
@@ -86,6 +88,7 @@ flowchart TB
     CAT --> PIPE
     MATCH --> EVAL
     PIPE --> STAGE --> UI --> COMMIT
+    STAGE -->|"uncertain rows"| AGENT -->|"suggestions"| UI
     AUTO --> ING
     AUTO --> PIPE
 ```
@@ -124,6 +127,55 @@ flowchart LR
 Transfers (card bill payments, ATM withdrawals, investments) are routed before categorization by
 `config/transfer_rules.yaml` plus card-tail detection, and are committed as two linked rows.
 
+## The agent for uncertain rows
+
+Everything above is a fixed pipeline: the same steps in the same order. That is right for most rows and
+useless for the rest, because explaining a cryptic line takes looking around, and where to look depends on
+what turns up. So three kinds of rows can go to an agent (`core/agent.py`): those the cascade leaves
+**unknown**, those in **tier C**, and **contested** ones, whose merchant you filed in different ways before
+(a marketplace, say). The agent is a local model in a loop with three read-only tools, which chooses its own
+searches and decides when it has seen enough.
+
+Before its first turn, code gathers a **first look**: receipts for the same amount within three days, the
+closest past expenses, and, when the line shows a well-known company's legal name, the brand behind it
+(`core/legal_names.py`). Often that is enough to answer at once.
+
+`search_past_expenses` is the agent's memory of human decisions. It covers the labelled history (every
+expense you categorized in the app, and the bank lines matched to them) plus every row you have approved in
+the sign-off UI since, without waiting for a new backup. Pending and rejected rows are left out, and so are
+the agent's own suggestions unless you approved them.
+
+```mermaid
+flowchart LR
+    R["uncertain row<br/>+ first look"] --> M{"local model<br/>picks the next step"}
+    M -->|search_past_expenses| H[("labelled history<br/>+ rows you approved")]
+    M -->|search_emails| E[("cached emails<br/>±10 days")]
+    M -->|nearby_transactions| N[("other rows")]
+    H & E & N -->|"results with ids: H1, E1, S1"| M
+    M -->|no_suggestion| U["row stays as it was,<br/>with the reason"]
+    M -->|"suggest_category<br/>+ cited ids"| V{"checks in code"}
+    V -->|"rejected: the model is told why"| M
+    V -->|accepted| S["suggestion on the row"]
+    S --> P(("You decide<br/>in the UI"))
+```
+
+The model is not trusted to follow rules. The code enforces them:
+
+| Rule | How |
+|---|---|
+| It never decides | The result is stored in a separate `agent` field. The row's category and its pending state do not change; "Use" in the UI only fills the picker, and approval is still a separate click |
+| No evidence, no suggestion | It must cite ids that its own searches returned. Citing nothing, an unseen id, or only past expenses filed under other categories is rejected |
+| A receipt is not ignored | If the first look holds a receipt for the exact amount and the suggestion does not use it, the model is asked once to read it |
+| Contested rows are never bulk-approved | "Approve new Tier-A" skips them, even on an exact match with the history |
+| Honest confidence | Capped at low when it cites only the statement line, at medium when the cited past expenses disagree |
+| Closed set | The category must be one used before for that kind of row (income or expense) |
+| Hostile emails are harmless | Tools only read local files. Nothing sends, writes or fetches, so instructions hidden in an email have nothing to act with, and the UI escapes all text |
+| Bounded | At most 6 model turns per row; the last one offers only the two finishing tools |
+
+It is off in the daily loop by default because it takes seconds per row. Press **Investigate uncertain** in
+the UI, run `make agent RUN=<id>`, or set `PIPELINE_AGENT=1`. Results on real data are in the
+[README](../README.md#does-it-work-on-real-data).
+
 ## Data artifacts
 
 Every stage reads files and writes files; there is no shared mutable state.
@@ -137,19 +189,21 @@ Every stage reads files and writes files; there is no shared mutable state.
 | match | `data/runs/<run>/matches.jsonl` |
 | categorize / pipeline | `data/runs/<run>/proposals.jsonl`, `report.json` |
 | stage | `data/runs/<run>/staged.jsonl`, `staged.mmbak` (working copy), `staged_review.csv` |
+| agent (optional) | an `agent` field on the uncertain rows of `staged.jsonl`: suggestion, evidence, searches made |
 | sign-off | `data/runs/<run>/decisions.json` |
 | commit | rows inserted into `staged.mmbak`, `mm_import_<date>.csv` |
-| eval | `eval/metrics.json`, `eval/failures.jsonl` |
+| eval | `eval/metrics.json`, `eval/failures.jsonl`; `eval/agent_*.json` for the agent |
 
 ## Key decisions and trade-offs
 
 | Decision | Why | Cost |
 |---|---|---|
 | Statements are the source of truth; emails only enrich | Emails are duplicated, resent, or are newsletters with prices in them; statements are complete | A purchase with no statement yet (pending) waits for the statement |
-| One parser hook per statement layout, with totals reconciliation | Generic table extraction silently mis-reads real statements | A new bank needs ~50 lines of code |
+| One parser hook per free-text statement layout; ruled tables use a generic parser | Generic table extraction silently mis-reads many real statements. A hook can also check its rows against the printed totals, as the demo card hook does | A new bank needs ~50 lines of code; the generic table parser has no totals check |
 | Statement ↔ account by product title or own account number, never card tail | Statements mention each other's cards (an autopay line names the card), so tails are ambiguous | The accounts config needs one distinctive string per account |
 | Cascade instead of one model | Cheap, explainable, near-certain tiers handle most rows; uncertainty is visible | More moving parts than one classifier |
 | LLM only for novelty, enum-constrained, local | Keeps data private and makes free-text hallucinated categories impossible | Needs Ollama for that tier; off by default in the daily loop |
+| An agent only for uncertain rows, plain Python loop | Open-ended search helps exactly where fixed steps fail; ~400 readable lines instead of a framework | Slow (seconds per row), and a model may be wrong, so a person confirms |
 | Eval set built from statement ↔ history pairs | Production input is the cryptic bank descriptor, not the note typed into the app | Needs statements for months already in the history |
 | Commit into a copy + CSV | The original backup can never be corrupted | Importing the copy back into the app is a manual step |
 | stdlib `http.server` UI | Zero dependencies, binds to 127.0.0.1 only | Single user, no auth: local use only |
@@ -160,5 +214,8 @@ Every stage reads files and writes files; there is no shared mutable state.
 - **A new email source:** emails flow through `core/extract.py` (signals) and `core/enrich.py` (alerts,
   transfers); both are pattern-based, not sender-specific.
 - **A different LLM:** implement the small `LLMBackend` protocol in `core/llm.py`.
+- **A different agent model:** set `AGENT_MODEL` to any Ollama model with tool calling, and compare candidates
+  with `make agent-dev MODELS=a,b` before trusting one.
+- **Another agent tool:** add a read-only method to `ToolBox` and its description to `tool_specs`.
 - **Another expense app:** the target is isolated in `core/golden.py` (read history), `core/stage.py` and
   `core/commit.py` (write rows).

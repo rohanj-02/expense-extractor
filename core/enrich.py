@@ -315,6 +315,7 @@ def load_email_signals(emails_dir: Path = EMAIL_CACHE_DIR) -> list[dict]:
 
         # Enrich with parsed body fields
         sig = _enrich_signal_body(sig, body_text)
+        sig["_full_text"] = body_text[:20000]     # for the agent: order lines often sit below the first 2,000 characters
 
         # Extract amounts from body text (may be richer than subject-only extraction)
         body_amounts = _extract_amounts(body_text)

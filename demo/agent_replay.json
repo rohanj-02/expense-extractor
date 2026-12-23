@@ -1,0 +1,261 @@
+{
+ "model": "gpt-oss:20b",
+ "turns": {
+  "POS NOODLE NEST 42": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 410,
+        "text": "Noodle Nest"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 410,
+        "text": "Noodle Nest"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 410,
+        "text": "Noodle"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 410,
+        "text": "Nest"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Eating out",
+        "confidence": "low",
+        "evidence": [
+         "T"
+        ],
+        "reason": "POS NOODLE NEST is a food outlet"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "POS MYSTERY STORE 9": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 333,
+        "text": "MYSTERY"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 333,
+        "text": "MYSTERY"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\"reason\":\"No evidence from past expenses or emails to determine a category. The merchant name “MYSTERY STORE” is too generic to infer a specific category. The user should review the transaction and decide how to file it.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "no_suggestion",
+       "arguments": {
+        "reason": "No evidence to support a specific category for the transaction."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "UPI PAYEE 1187 TRANSFER": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 1500,
+        "text": "UPI"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 1500,
+        "text": "UPI"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Movies",
+        "confidence": "high",
+        "evidence": [
+         "E1"
+        ],
+        "reason": "The email confirms a cinema booking with the same amount and UPI reference."
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "UPI PAYEE 2234 SPLIT DINNER": [
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 850,
+        "text": "DINNER"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_past_expenses",
+       "arguments": {
+        "amount": 850,
+        "text": "SPLIT DINNER"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "amount": 850,
+        "text": "DINNER"
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "{\"category\":\"Eating out\",\"confidence\":\"low\",\"evidence\":[\"T\"],\"reason\":\"The transaction is a UPI payment for a split dinner, which is a typical eating out expense.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "{\"category\":\"Eating out\",\"confidence\":\"low\",\"evidence\":[\"T\"],\"reason\":\"The transaction is a UPI payment for a split dinner, which is a typical eating out expense.\"}"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "function": {
+       "name": "suggest_category",
+       "arguments": {
+        "category": "Eating out",
+        "confidence": "low",
+        "evidence": [
+         "T"
+        ],
+        "reason": "The transaction is a UPI payment for a split dinner, which is a typical eating out expense."
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

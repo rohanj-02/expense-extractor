@@ -1,15 +1,16 @@
 # Expense Extractor
 
 Turns bank and card **statement PDFs** and **transaction emails** into clean, categorized expense records,
-with **each purchase counted once**. It runs entirely on your machine: parsers that reconcile against the
-statement's own totals, a categorizer that learns from your history, a local LLM as the last resort, and a
-human sign-off screen before anything is written.
+with **each purchase counted once**. It runs entirely on your machine: a parser per statement layout, a
+categorizer that learns from your history, a **local agent that investigates the rows the categorizer cannot
+explain**, and a human sign-off screen before anything is written.
 
-![Sign-off UI: every statement row with its category, confidence tier and the email that explains it](docs/images/review-card.png)
+![Sign-off UI: every statement row with its category, confidence tier, the email that explains it, and the agent's suggestion where the row was unknown](docs/images/review-card.png)
 
-> **Everything in this repository is synthetic.** The pipeline was built for one person's real statements,
+> **All the data in this repository is synthetic.** The pipeline was built for one person's real statements,
 > emails and expense history. None of that data, and no configuration derived from it, is here. The demo
-> generates a fake bank, fake merchants and a fake history, then runs the real code on them.
+> generates a fake bank, fake merchants and a fake history, then runs the real code on them. Scores on the
+> real data are reported in [one section](#does-it-work-on-real-data), as totals only.
 
 ## Try it in two commands
 
@@ -21,8 +22,9 @@ make setup   # creates .venv with the locked dependencies
 make demo    # runs the whole pipeline on the mock data, then opens http://127.0.0.1:5001/
 ```
 
-The demo pushes two mock statements ([`demo/sample_data/`](demo/sample_data/README.md)) and eight emails
-through every stage, prints a JSON summary, and starts the sign-off UI:
+The demo pushes two mock statements ([`demo/sample_data/`](demo/sample_data/README.md)) and nine emails
+through every stage, prints a JSON summary, and starts the sign-off UI. The model's replies are recordings, so
+you need no model; to watch the agent run live on Ollama, use `DEMO_AGENT_LIVE=1 make demo`.
 
 | Home: results and statements | Mock card statement it parsed |
 |---|---|
@@ -30,7 +32,7 @@ through every stage, prints a JSON summary, and starts the sign-off UI:
 
 In the UI you can open a statement, change categories, approve or reject rows, and commit. Commit writes to
 a *copy* of the database plus a CSV import file. You can also upload the sample PDFs yourself (the savings
-statement's password is `demo1234`). `make demo-ui` reopens the UI later; `make test` runs the 103 tests.
+statement's password is `demo1234`). `make demo-ui` reopens the UI later; `make test` runs the 136 tests.
 
 ## The problem
 
@@ -52,7 +54,9 @@ flowchart LR
     L --> C
     L --> E["eval + gates"]
     C --> ST["stage<br/>proposals for review"]
+    ST -->|"uncertain rows"| A["agent<br/>searches history + emails,<br/>suggests with evidence"]
     ST --> R["sign-off UI<br/>a person approves"]
+    A -->|suggestions| R
     R --> K["commit<br/>DB copy + CSV import"]
 ```
 
@@ -61,11 +65,11 @@ What makes it work:
 - **The statement is the source of truth.** Emails enrich statement rows (merchant, items, order ID). They
   never create a row, so a purchase seen in three emails is still one expense. Paying the card bill from
   savings is recognised as a **transfer** on both statements, not as two expenses.
-- **Parsers that check themselves.** Real statements are not tidy tables: credits may be marked only by font
-  colour, product names hide on page 4, summary boxes look like transactions. Each issuer hook rebuilds lines
-  from the PDF's characters and then **reconciles its rows against the totals printed on the statement**, so
-  a misread row fails loudly instead of producing wrong numbers. Password-protected statements are decrypted
-  locally.
+- **A parser per statement layout.** Real statements are not tidy tables: credits may be marked only by font
+  colour, product names hide on page 4, summary boxes look like transactions. An issuer hook rebuilds lines
+  from the PDF's characters, and can **reconcile its rows against the totals printed on the statement**, as the
+  demo card hook does, so a misread row fails loudly instead of producing wrong numbers. Plain ruled tables go
+  through a generic parser, which has no totals check. Password-protected statements are decrypted locally.
 - **A categorizer with honest confidence.** The tiers run cheapest and most certain first: your own merchant
   aliases, regex rules, exact matches with your history, merchant tokens learned from it, then TF-IDF
   nearest neighbours. Each prediction gets a review tier: **A** (exact), **B** (likely), **C** (low
@@ -75,6 +79,16 @@ What makes it work:
   answer with JSON matching a schema whose only field is an **enum of your categories** (local Ollama,
   `temperature: 0`, cached). Any other reply is rejected and the row stays unknown. No transaction data
   leaves the machine.
+- **An agent for what is left.** A fixed pipeline cannot explain `UPI PAYEE 1187 TRANSFER`; that takes looking
+  around. It takes the unknown and low-confidence rows, plus rows whose merchant you have filed in different ways
+  before. The local model starts from what is already known about the row: receipts for the same amount, the
+  closest past expenses, the brand behind a company's legal name. It then has three read-only tools (search past
+  expenses, search emails, list nearby transactions), chooses its own searches, and ends with a suggestion or
+  with "no suggestion". Past expenses means **decisions you made**: your categorized history, and rows you
+  approved in the sign-off UI, which are searchable at once. Code, not the prompt, enforces the limits: every suggestion must **cite results its
+  searches really returned**, it can only pick an existing category, and it changes nothing until you press
+  "Use" and approve the row. It is plain Python, no framework.
+  ([How it works](docs/architecture.md#the-agent-for-uncertain-rows))
 - **Evaluation came first.** The categorizer is scored on a sealed holdout split deterministically from the
   history; rules and memory may only come from the training side, and leakage is defined and guarded
   against. Gates: category accuracy ≥ 0.95, tier-A precision ≥ 0.99, match F1 ≥ 0.90. `make eval` fails
@@ -92,9 +106,10 @@ Numbers from `make demo` on the synthetic data (they show that the plumbing work
 
 | | Result |
 |---|---|
-| Statement rows parsed | 25 from 2 PDFs (18 card, 7 savings), each reconciled against its stated totals |
-| Emails | 8, of which 6 link to a statement row; 0 expenses were created from an email |
+| Statement rows parsed | 25 from 2 PDFs (18 card, 7 savings); the card rows are reconciled against the printed totals |
+| Emails | 9, of which 6 link to a statement row; 0 expenses were created from an email |
 | Rows before review | 24 of 24 right (one more was already in the history and is shown as such): 18 categorized, 3 transfers routed, 3 flagged unknown for the person to tag |
+| Agent, on the 4 rows left uncertain | 3 suggestions, all right: it finds the group-booking email behind `UPI PAYEE 1187 TRANSFER`, four days outside the matcher's window. Two are marked low confidence. For the fourth row it says it found nothing |
 | Categorizer, sealed holdout (n = 30) | accuracy 1.00, tier-A precision 1.00 |
 | Email matcher, hand-labelled pairs | precision 1.00, recall 0.80, F1 0.89 |
 
@@ -106,15 +121,81 @@ Every tier appears in the demo: history and rules, a confirmed alias, merchant t
 matches, an LLM placement (rolled up to its parent for review), an LLM reply outside the allowed
 categories (rejected), card-bill and ATM transfers, and one purchase the owner had already logged by hand.
 
+### What the agent adds, on synthetic demo data
+
+> **Synthetic demo data, not a real-world score.** Both the training and the test expenses were invented to show
+> what the agent is for. Real-data results are in the [next section](#does-it-work-on-real-data), and they are lower.
+
+The demo's home page also shows a small benchmark ([`demo/benchmark/`](demo/benchmark/README.md)): 289 invented
+expenses from January to May to learn from, and 100 from June to test on.
+
+| Kind of test row | Rows | Categorizer alone | With the agent |
+|---|---|---|---|
+| A merchant from the history | 70 | 70 | 70 |
+| A marketplace filed in different ways; the receipt decides | 11 | 3 | 9 |
+| A new merchant; an email shows what was bought | 10 | 0 | 9 |
+| A known payee under another name; past expenses explain it | 6 | 5 | 6 |
+| Nothing explains it, so the agent should say so | 3 | 0 | 0 |
+| **All** | **100** | **78%** | **94%** |
+
+The most anyone could score is 97%, because three rows have no evidence on purpose. The agent's turns are a
+recording of a live `gpt-oss:20b` run; an earlier live run also scored 94%. The first version of the data scored 93%.
+After that run, 25 training rows with an owner's note were added, because nothing in the history showed how the
+owner files some marketplace purchases. The test rows did not change. `make benchmark` repeats the scoring.
+
+## Does it work on real data?
+
+Partly, and it is well short of its target of 95%. These are the only real-data numbers in this repository: scores
+against categories the owner had assigned by hand, with nothing else from that data. "With the agent" means every
+suggestion accepted as is.
+
+**Cross-validation.** 189 labelled rows in 5 folds; each fold is scored with its own rows removed from the history.
+The agent ran three times on the same code.
+
+| Rows scored | n | Categorizer alone | With the agent, three runs | Gain per fold, mean ± SD |
+|---|---|---|---|---|
+| All | 189 | 69% (131) | 77%, 78%, 78% (145, 148, 148) | +8.3 ± 2.5 points |
+| Without lines that say UPI | 180 | 70% (126) | 77%, 78%, 78% (138, 140, 140) | +7.1 ± 2.9 points |
+| Also without the card used for UPI payments | 145 | 75% (109) | 83%, 84%, 84% (120, 122, 122) | +7.8 ± 3.3 points |
+
+**Holdout.** 44 rows, scored three times with the same code.
+
+| Rows scored | n | Categorizer alone | With the agent, all three runs |
+|---|---|---|---|
+| All | 44 | 70% (31) | 73% (32) |
+| Without lines that say UPI | 41 | 71% (29) | 71% (29) |
+| Also without the card used for UPI payments | 29 | 79% (23) | 79% (23) |
+
+- **The gain shows in every fold but not on the holdout.** Per fold it ranges from 6 to 11 points on all rows. On the
+  holdout the agent fixed one row, a UPI one. The two do not strictly conflict, since 44 rows are too few to measure an
+  effect this size, but the holdout does not confirm the gain.
+- **The folds are optimistic.** The agent was developed on them. They are also split at random, so the history
+  includes purchases made after the test rows. Scoring October to December with only earlier history, in one run, gave
+  **52% alone and 62% with the agent** (53 and 63 of 101). The same rows score 65% and 71 to 73% in the folds. The
+  lower pair is closer to daily use.
+- **The holdout is no longer untouched.** It has been scored several times, by earlier versions too, though nothing was
+  tuned on its rows. Its split looks ordinary: dates, accounts, merchants and difficulty are all within what random
+  splits of the same data give.
+- **Why UPI is shown separately:** a payment to a person rarely says what it was for, so its label often cannot be
+  recovered from the data. The choice to separate it was made after seeing results, so all rows are reported too.
+- **The agent's confidence is informative.** Over the three runs its suggestions were right 59 of 64 times at high
+  confidence, 8 of 12 at medium and 56 of 99 at low. Treat a low one as a hint.
+- **It rarely does harm.** Accepting everything broke one previously right row in one run, and none in the other two.
+- **Tier-A precision** on the holdout is 85% (11 of 13), against a target of 99%.
+- **Model choice**, made with an earlier version of the agent: `gpt-oss:20b` made 13 wrong suggestions on the folds.
+  `qwen3:8b` came close on accuracy but made 31, because it almost never declines.
+
 ## Repository layout
 
 ```
 connectors/   Gmail (OAuth read-only / IMAP / offline fixtures) and statement parsers (PDF hooks, generic table, CSV)
-core/         ingest, extract, match, enrich, categorize (+ llm), memories, golden, transfer linking, stage, commit
-eval/         run_eval.py: sealed-holdout categorizer eval, matcher eval, gates
+core/         ingest, extract, match, enrich, categorize (+ llm), agent, legal_names, memories, golden, transfer linking, stage, commit
+eval/         run_eval.py: sealed-holdout categorizer eval, matcher eval, gates; run_agent_eval.py: the agent
 web/          signoff_app.py (upload + review + commit), review_app.py (batch review)
 scripts/      autopilot (daily loop), Gmail auth, schema introspection, privacy guard
-demo/         synthetic world (synth.py), statement PDF renderer (statements.py), demo runner, sample_data/
+demo/         synthetic world (synth.py), statement PDF renderer (statements.py), demo runner, sample_data/,
+              recorded agent turns (agent_replay.json, made by record_agent.py),
+              synthetic agent benchmark (benchmark.py, benchmark/)
 config/       examples/ only; real configs are git-ignored
 tests/        pytest, synthetic data only
 docs/         architecture, sequence flows, design contract
@@ -133,10 +214,13 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
 4. Write an issuer hook for each statement layout you receive (see the docstring in
    `connectors/statements/pdf_parser.py`); ruled tables work without one.
 5. Daily: `make autopilot`, then `make signoff` to review and commit.
+6. For the agent, install [Ollama](https://ollama.com) and a model with tool calling
+   (`ollama pull gpt-oss:20b`, about 14 GB; `AGENT_MODEL` picks another). Then press **Investigate uncertain** in
+   the UI, or run `make agent RUN=<id>`. `make agent-dev MODELS=a,b` compares models on your own training rows.
 
 ## Privacy
 
-- Inference is local: Ollama, scikit-learn and rapidfuzz. Gmail access is read-only, enforced by Google.
+- Inference is local: Ollama (LLM tier and agent), scikit-learn and rapidfuzz. Gmail access is read-only, enforced by Google.
 - `data/`, real configs, `.env`, tokens and statement files are git-ignored.
 - `scripts/check_private_data.py` runs as a pre-commit hook and blocks data files, secrets, card-like numbers,
   UPI IDs, phone numbers and personal email addresses. Synthetic files pass only if their hash is in
@@ -145,7 +229,9 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
 ## Development
 
 ```bash
-make test           # 103 tests, synthetic data only
+make test           # 136 tests, synthetic data only
+make benchmark      # score the agent on the synthetic benchmark (recorded turns)
+make demo-record    # re-record the demo's agent turns with a live local model
 make samples        # regenerate tests/fixtures and demo/sample_data (byte-identical)
 make privacy-check  # scan tracked files
 ```

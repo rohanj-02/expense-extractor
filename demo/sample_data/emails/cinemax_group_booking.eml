@@ -1,0 +1,13 @@
+Message-ID: <demo-cinemax-1@synthetic.example>
+From: CineMax Plaza <bookings@cinemax.example>
+To: user@example.com
+Subject: Your group booking is confirmed
+Date: Fri, 19 Jun 2026 18:20:00 +0530
+X-Synthetic-Data: yes
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Booking CX-1187: Friday night show, 6 seats.
+Your share is =E2=82=B91,500.00. Please send it by UPI to PAYEE 1187, who pai=
+d for the group.

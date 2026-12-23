@@ -28,7 +28,7 @@ def test_statements_are_the_source_of_truth(demo):
     _, s = demo
     assert s["world"]["statements"] == 2
     assert s["statement_rows"] == 25              # 18 card + 7 savings rows, both PDFs parsed
-    assert s["emails"] == 8
+    assert s["emails"] == 9
     assert s["expenses_created_by_email"] == 0
     assert 0 < s["emails_linked"] < s["emails"]   # resend, extra alert copy and newsletter add nothing
 
@@ -52,6 +52,22 @@ def test_savings_statement_outcomes(demo):
     assert sav["transfers"] == 2                  # card autopay + ATM withdrawal to cash
     assert sav["unknown_to_tag"] == 1             # cryptic P2P payment
     assert sav["correct"] == sav["scored"] == 7
+
+
+def test_agent_explains_the_payment_the_matcher_cannot_and_decides_nothing(demo):
+    wd, s = demo
+    # The 3 unknowns and the low-confidence LLM placement. Recorded model output, kept as it came.
+    assert (s["agent"]["investigated"], s["agent"]["suggested"], s["agent"]["suggested_right"]) == (4, 3, 3)
+    rows = [json.loads(x) for x in
+            (wd / "data" / "runs" / "demo_card_2026-06" / "staged.jsonl").read_text().splitlines()]
+    row = next(r for r in rows if r["descriptor"] == "UPI PAYEE 1187 TRANSFER")
+    assert not row["email_matched"]               # the email is 4 days older: outside the matcher's window
+    assert row["agent"]["category"] == "Movies"
+    assert any("group booking" in e["text"] for e in row["agent"]["evidence"])
+    assert row["needs_review"] and row["final_category_uid"] is None and row["decision"] == "pending"
+    mystery = next(r for r in rows if r["descriptor"] == "POS MYSTERY STORE 9")
+    assert mystery["agent"]["status"] == "no_suggestion"      # nothing explains it, so it says so
+    assert all("agent" not in r for r in rows if r["tier_abc"] in ("A", "B"))
 
 
 def test_eval_gates_on_synthetic_holdout(demo):
@@ -81,4 +97,5 @@ def test_signoff_ui_pages_render(demo):
     pages = json.loads(_sh(wd, "-c", code).strip().splitlines()[-1])
     assert "demo_card_2026-06" in pages["home"] and "demo_savings_2026-06" in pages["home"]
     assert "Upload a statement" in pages["home"]
+    assert "uncertain rows with an agent suggestion" in pages["home"]
     assert "AUTOPAY CARD XX0000 BILL" in pages["review"] and "transfer" in pages["review"]

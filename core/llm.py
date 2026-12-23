@@ -12,6 +12,12 @@ Backends (env `LLM_BACKEND`):
   mock              replays recorded replies from LLM_MOCK_FIXTURES ({descriptor: category});
                     used by `make demo`, tests and CI, so they need no model and no network
   off               no LLM tier
+
+The agent for uncertain rows (core/agent.py) needs a conversation with tools rather than one
+constrained reply. Its backends (env `AGENT_BACKEND`) are at the bottom of this file:
+  ollama (default)  local /api/chat with tool calling (OLLAMA_HOST, AGENT_MODEL, AGENT_THINK)
+  replay            recorded model turns from AGENT_REPLAY, for `make demo` and CI
+  off               no agent
 """
 from __future__ import annotations
 
@@ -116,3 +122,99 @@ def get_backend() -> Optional[LLMBackend]:
         model=os.environ.get("OLLAMA_MODEL", DEFAULT_MODEL),
         host=os.environ.get("OLLAMA_HOST", DEFAULT_HOST),
     )
+
+
+# ---------------------------------------------------------------------------
+# Tool-calling chat, for core/agent.py
+# ---------------------------------------------------------------------------
+
+DEFAULT_AGENT_MODEL = "gpt-oss:20b"
+
+
+class OllamaChat:
+    """One assistant turn from a local Ollama model that supports tool calling."""
+
+    name = "ollama"
+
+    def __init__(self, model: str = DEFAULT_AGENT_MODEL, host: str = DEFAULT_HOST, timeout: float = 180,
+                 think: str = ""):
+        self.model, self.host, self.timeout = model, host.rstrip("/"), timeout
+        # How much a reasoning model may think: "low" / "medium" / "high", "on" / "off", "" = its default.
+        self.think = {"on": True, "off": False}.get(think, think)
+
+    def available(self) -> bool:
+        """True if the server is up and has the model."""
+        try:
+            with urllib.request.urlopen(f"{self.host}/api/tags", timeout=2) as resp:
+                names = {m.get("name") for m in json.loads(resp.read()).get("models", [])}
+        except Exception:
+            return False
+        return self.model in names or f"{self.model}:latest" in names
+
+    def chat(self, messages: list[dict], tools: list[dict], key: str = "", step: int = 0) -> dict:
+        body = json.dumps({
+            "model": self.model, "messages": messages, "tools": tools, "stream": False,
+            "options": {"temperature": 0, "seed": 42, "num_ctx": 8192},
+            **({"think": self.think} if self.think != "" else {}),
+        }).encode()
+        req = urllib.request.Request(f"{self.host}/api/chat", data=body,
+                                     headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode())["message"]
+
+
+class ReplayChat:
+    """Replays recorded assistant turns: {"model": ..., "turns": {descriptor: [message, ...]}}.
+    Only the model is recorded. The tools run for real, and the checks apply as usual."""
+
+    name = "replay"
+
+    def __init__(self, path: Optional[Path]):
+        data = json.loads(Path(path).read_text(encoding="utf-8")) if path and Path(path).exists() else {}
+        self.model = f'{data.get("model", "?")} (recorded)'
+        self._turns: dict[str, list[dict]] = data.get("turns", {})
+
+    def available(self) -> bool:
+        return bool(self._turns)
+
+    def chat(self, messages: list[dict], tools: list[dict], key: str = "", step: int = 0) -> dict:
+        turns = self._turns.get(key, [])
+        if step < len(turns):
+            return turns[step]
+        return {"role": "assistant", "content": "", "tool_calls": [{"function": {
+            "name": "no_suggestion", "arguments": {"reason": "No recorded investigation for this row."}}}]}
+
+
+class Recorder:
+    """An OllamaChat that remembers each turn, without the model's private reasoning, for ReplayChat."""
+
+    def __init__(self, inner):
+        self.inner, self.name, self.model, self.turns = inner, inner.name, inner.model, {}
+
+    def available(self) -> bool:
+        return self.inner.available()
+
+    def chat(self, messages, tools, key="", step=0):
+        msg = self.inner.chat(messages, tools, key=key, step=step)
+        turn = {"role": "assistant", "content": msg.get("content", "")}
+        if msg.get("tool_calls"):
+            turn["tool_calls"] = [{"function": {"name": c["function"]["name"], "arguments": c["function"]["arguments"]}}
+                                  for c in msg["tool_calls"]]
+        self.turns.setdefault(key, []).append(turn)
+        return msg
+
+    def save(self, path: Path) -> None:
+        Path(path).write_text(json.dumps({"model": self.model, "turns": self.turns}, indent=1, ensure_ascii=False) + "\n",
+                              encoding="utf-8")
+
+
+def get_agent_backend():
+    kind = os.environ.get("AGENT_BACKEND", "ollama").strip().lower()
+    if kind == "off":
+        return None
+    if kind == "replay":
+        fx = os.environ.get("AGENT_REPLAY", "")
+        return ReplayChat(Path(fx) if fx else None)
+    model = os.environ.get("AGENT_MODEL", DEFAULT_AGENT_MODEL)
+    return OllamaChat(model=model, host=os.environ.get("OLLAMA_HOST", DEFAULT_HOST),
+                      think=os.environ.get("AGENT_THINK", "low" if model.startswith("gpt-oss") else ""))

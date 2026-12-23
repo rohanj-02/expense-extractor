@@ -6,10 +6,11 @@ Used by:
   - scripts/autopilot.py   (daily incremental run over new statements)
   - web/signoff_app.py     (one uploaded statement at a time)
 
-Flow (all local, deterministic, NEVER auto-commits — docs/design.md, Locked decisions):
+Flow (all local, NEVER auto-commits; deterministic up to the optional model steps — docs/design.md, Locked decisions):
   statement txns → match↔MM read-only (skip rows already in MM) → email enrichment →
   categorize (combined model) / transfer routing → proposals.jsonl → core.stage
-  (staged.jsonl + staged.mmbak working copy + staged_review.csv).
+  (staged.jsonl + staged.mmbak working copy + staged_review.csv) → optionally the agent
+  (core/agent.py), which adds suggestions to the rows that are still uncertain.
 """
 
 from __future__ import annotations
@@ -48,6 +49,15 @@ def default_categorizer() -> Categorizer:
     on a model. Set PIPELINE_LLM=1 to enable it (the backend comes from LLM_BACKEND, and
     the demo uses the recorded `mock` backend)."""
     return Categorizer(enable_llm=os.environ.get("PIPELINE_LLM", "0") == "1")
+
+
+def investigate_uncertain(run_dir: Path) -> Optional[dict]:
+    """Let the agent (core/agent.py) look into the rows staging left uncertain. Off by default,
+    because it takes seconds per row: set PIPELINE_AGENT=1, or press "Investigate" in the UI."""
+    if os.environ.get("PIPELINE_AGENT", "0") != "1":
+        return None
+    from core.agent import run_agent
+    return run_agent(run_dir)
 
 
 def propose_for(tx: dict, cat: Categorizer) -> dict:
@@ -161,6 +171,9 @@ def stage_missing_statements(
             f.write(json.dumps(p, ensure_ascii=False) + "\n")
 
     summary = run_stage(run_dir)
+    from core.agent import flag_contested
+    report["contested"] = flag_contested(run_dir, signals)
+    report["agent"] = investigate_uncertain(run_dir)
 
     report["proposals"] = len(proposals)
     report["transfers"] = sum(1 for p in proposals if p.get("is_transfer"))
@@ -311,6 +324,9 @@ def stage_statement_file(
     report["already_in_mm"] = sum(1 for p in proposals if p.get("already_in_mm"))
     report["new"] = len(proposals) - report["already_in_mm"]
     report["stage_summary"] = summary
+    from core.agent import flag_contested
+    report["contested"] = flag_contested(run_dir, signals)
+    report["agent"] = investigate_uncertain(run_dir)
     (run_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
 

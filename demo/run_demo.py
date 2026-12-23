@@ -6,7 +6,8 @@ Copies the code into a throwaway workspace (default .demo/), so every stage's
 PROJECT_ROOT is that workspace and the repo's own data/ is never read or written.
 Writes a synthetic world (demo/synth.py) around the committed mock statements in
 demo/sample_data/, and runs the stage CLIs in order with fixture-mode Gmail and the
-recorded (mock) LLM. No accounts, no network, no paid APIs.
+recorded (mock) LLM. The agent's model turns are recorded too (demo/agent_replay.json, made by
+demo/record_agent.py); its searches run for real. No accounts, no network, no paid APIs.
 
     uv run python -m demo.run_demo [--workdir .demo] [--fresh] [--serve] [--port 5001]
 """
@@ -23,7 +24,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 CODE = ["core", "connectors", "web", "eval/run_eval.py",
-        "demo/__init__.py", "demo/synth.py", "demo/statements.py"]
+        "demo/__init__.py", "demo/synth.py", "demo/statements.py", "demo/record_agent.py",
+        "demo/agent_replay.json"]
 BATCH_RUN = "demo_batch"
 
 
@@ -31,7 +33,9 @@ def _env(workdir: Path) -> dict:
     from demo.synth import CARD_UID
     return {**os.environ, "EXPENSE_FIXTURE_MODE": "1", "GMAIL_AUTH_MODE": "fixture",
             "LLM_BACKEND": "mock", "LLM_MOCK_FIXTURES": str(workdir / "demo" / "llm_fixtures.json"),
-            "PIPELINE_LLM": "1", "MM_BACKUP": str(workdir / "data" / "demo.mmbak"),
+            "PIPELINE_LLM": "1", "PIPELINE_AGENT": "1",
+            "AGENT_BACKEND": "ollama" if os.environ.get("DEMO_AGENT_LIVE") else "replay",
+            "AGENT_REPLAY": str(workdir / "demo" / "agent_replay.json"), "MM_BACKUP": str(workdir / "data" / "demo.mmbak"),
             "MATCH_EVAL_ACCOUNT": CARD_UID, "PYTHONPATH": str(workdir)}
 
 
@@ -53,6 +57,8 @@ def prepare(workdir: Path) -> dict:
     workdir.mkdir(parents=True, exist_ok=True)
     for rel in CODE:
         src, dst = REPO / rel, workdir / rel
+        if not src.exists():
+            continue                                # agent_replay.json before its first recording
         if src.is_dir():
             shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
         else:
@@ -89,12 +95,14 @@ def run_demo(workdir: Path) -> dict:
         _sh(workdir, *stage)
 
     truth = json.loads((workdir / "demo" / "truth.json").read_text())
-    statements = []
+    agent_truth = json.loads((workdir / "demo" / "agent_truth.json").read_text())
+    statements, investigated = [], []
     for pdf in sorted((workdir / "data" / "raw" / "statements_in").glob("*.pdf")):
         _sh(workdir, "-m", "core.pipeline", str(pdf), "--run", pdf.stem)
         run_dir = workdir / "data" / "runs" / pdf.stem
         report = json.loads((run_dir / "report.json").read_text())
         staged = _jsonl(run_dir / "staged.jsonl")
+        investigated += [r for r in staged if r.get("agent")]
         scored = [r for r in staged if r["descriptor"] in truth and not r.get("already_in_mm")]
         statements.append({
             "run": pdf.stem, "file": pdf.name, "account": report.get("account"),
@@ -120,10 +128,21 @@ def run_demo(workdir: Path) -> dict:
         "statement_rows_with_email": len({m.get("tx_zuidkey") for m in matches}),
         "expenses_created_by_email": 0,   # statements are the source of truth: emails only enrich
         "statements": statements,
+        "agent": {
+            "model": next((r["agent"]["model"] for r in investigated), None),
+            "investigated": len(investigated),
+            "suggested": sum(r["agent"]["status"] == "suggested" for r in investigated),
+            "suggested_right": sum(r["agent"]["status"] == "suggested"
+                                   and r["agent"]["category"] == agent_truth.get(r["descriptor"]) for r in investigated),
+            "searches": sum(len(r["agent"]["steps"]) for r in investigated),
+        },
         "metrics": {k: metrics.get(k) for k in ("category_accuracy", "coverage", "tier_a_precision",
                                                  "match_precision", "match_recall", "match_f1",
                                                  "evaluated")},
     }
+    from demo.benchmark import REPLAY, score
+    if REPLAY.exists():                     # absent only before its first recording
+        summary["agent_benchmark"] = score()    # separate synthetic train/test sets; see demo/benchmark.py
     (workdir / "data" / "runs" / "demo_summary.json").write_text(json.dumps(summary, indent=2))
     return summary
 
