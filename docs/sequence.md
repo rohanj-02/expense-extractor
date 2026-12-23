@@ -82,12 +82,12 @@ sequenceDiagram
     Pipe->>Stage: run_stage(run_dir)
     Stage-->>Pipe: staged.jsonl (tier-C rows default to the parent, unknowns flagged)
     Pipe-->>UI: report.json
-    UI-->>User: 303 → /run/<id>: every row with its statement line,<br/>category, tier badge and the email that explains it
+    UI-->>User: 303 → /run/<id>: the payments that need you, one at a time,<br/>with the email that explains each
 ```
 
 ## 3. The agent investigates an uncertain row
 
-Runs when you press **Investigate uncertain** (or with `PIPELINE_AGENT=1`, as the demo does). The example is
+Runs when you press **Let the agent look** (or with `PIPELINE_AGENT=1`, as the demo does). The example is
 the demo's `UPI PAYEE 1187 TRANSFER`: the email that explains it is four days older than the payment, outside
 the fixed matcher's two-day window.
 
@@ -122,8 +122,8 @@ sequenceDiagram
         end
     end
     Agent-->>UI: counts
-    UI-->>User: each suggestion with its evidence and a "Use" button
-    User->>UI: Use → fills the category picker, then approve as usual
+    UI-->>User: one payment at a time: the suggestion, the email behind it,<br/>and where the agent looked
+    User->>UI: File as Movies, choose another category, or leave it out
 ```
 
 ## 4. Sign-off and commit
@@ -136,10 +136,12 @@ sequenceDiagram
     participant Commit as core/commit.py
     participant Copy as staged.mmbak (copy)
 
-    User->>UI: approve, reject, change categories, tag unknowns
-    User->>UI: POST /save (the page names its run)
-    UI->>UI: decisions.json (decision, category, feedback flags, note)
-    User->>UI: POST /commit (after a confirmation)
+    loop each payment that needs you
+        User->>UI: file it, change the category, or leave it out
+        UI->>UI: POST /save names the run and the payment,<br/>and adds it to decisions.json (decision, category, flags, note)
+    end
+    UI-->>User: the full list, with everything that was sorted automatically
+    User->>UI: Sign off → POST /commit, one per statement
     UI->>Commit: run_commit(run_dir)
     Commit->>Copy: read Z_PRIMARYKEY.Z_MAX and existing ZUIDs
     loop each approved row with a category
@@ -154,7 +156,7 @@ sequenceDiagram
     Commit->>Copy: bump Z_MAX
     Commit->>Commit: write mm_import_<date>.csv
     Commit-->>UI: inserted / duplicates / incomplete counts
-    UI-->>User: "Committed N → mm_import_<date>.csv"
+    UI-->>User: how many were saved, and how many could not be
 ```
 
 Pending, rejected and still-unknown rows are never written. Re-running commit is safe: duplicates are

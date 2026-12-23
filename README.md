@@ -5,7 +5,7 @@ with **each purchase counted once**. It runs entirely on your machine: a parser 
 categorizer that learns from your history, a **local agent that investigates the rows the categorizer cannot
 explain**, and a human sign-off screen before anything is written.
 
-![Sign-off UI: every statement row with its category, confidence tier, the email that explains it, and the agent's suggestion where the row was unknown](docs/images/review-card.png)
+![The sign-off screen: one payment fills the page in the colour of its suggested category, next to the email that explains it](docs/images/spotlight.png)
 
 > **All the data in this repository is synthetic.** The pipeline was built for one person's real statements,
 > emails and expense history. None of that data, and no configuration derived from it, is here. The demo
@@ -26,11 +26,13 @@ The demo pushes two mock statements ([`demo/sample_data/`](demo/sample_data/READ
 through every stage, prints a JSON summary, and starts the sign-off UI. The model's replies are recordings, so
 you need no model; to watch the agent run live on Ollama, use `DEMO_AGENT_LIVE=1 make demo`.
 
-| Home: results and statements | Mock card statement it parsed |
-|---|---|
-| ![Demo home page](docs/images/home.png) | ![Mock card statement](docs/images/mock-card-statement.png) |
+| When nothing is left to decide | The synthetic benchmark | Mock card statement it parsed |
+|---|---|---|
+| ![June is sorted: the full list, ready to sign off](docs/images/sorted.png) | ![95 of 100 right with the agent, 22 with keyword rules](docs/images/results.png) | ![Mock card statement](docs/images/mock-card-statement.png) |
 
-In the UI you can open a statement, change categories, approve or reject rows, and commit. Commit writes to
+The screen shows only the payments that need you, one at a time, surest suggestion first. File each one, choose
+another category, or leave it out. The strip at the bottom is the whole month: open any square to see why that
+payment was sorted the way it was. Once nothing is left, look through the full list and sign off. That writes to
 a *copy* of the database plus a CSV import file. You can also upload the sample PDFs yourself (the savings
 statement's password is `demo1234`). `make demo-ui` reopens the UI later; `make test` runs the test suite.
 
@@ -86,8 +88,8 @@ What makes it work:
   expenses, search emails, list nearby transactions), chooses its own searches, and ends with a suggestion or
   with "no suggestion". Past expenses means **decisions you made**: your categorized history, and rows you
   approved in the sign-off UI, which are searchable at once. Code, not the prompt, enforces the limits: every suggestion must **cite results its
-  searches really returned**, it can only pick an existing category, and it changes nothing until you press
-  "Use" and approve the row. It is plain Python, no framework.
+  searches really returned**, it can only pick an existing category, and it changes nothing until you
+  file the row. It is plain Python, no framework.
   ([How it works](docs/architecture.md#the-agent-for-uncertain-rows))
 - **Evaluation came first.** The categorizer is scored on a sealed holdout split deterministically from the
   history; rules and memory may only come from the training side, and leakage is defined and guarded
@@ -293,7 +295,8 @@ tests, so its time is on the high side.
 connectors/   Gmail (OAuth read-only / IMAP / offline fixtures) and statement parsers (PDF hooks, generic table, CSV)
 core/         ingest, extract, match, enrich, categorize (+ llm), agent, legal_names, memories, golden, transfer linking, stage, commit
 eval/         run_eval.py: sealed-holdout categorizer eval, matcher eval, gates; run_agent_eval.py: the agent
-web/          signoff_app.py (upload + review + commit), review_app.py (batch review)
+web/          signoff_app.py (the server: upload, review, commit), spotlight.py (what each screen says), static/ (script,
+              styles, typeface), review_app.py (batch review)
 scripts/      autopilot (daily loop), Gmail auth, schema introspection, privacy guard
 demo/         synthetic world (synth.py), statement PDF renderer (statements.py), demo runner, sample_data/,
               recorded agent turns (agent_replay.json, made by record_agent.py),
@@ -317,8 +320,8 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
    `connectors/statements/pdf_parser.py`); ruled tables work without one.
 5. Daily: `make autopilot`, then `make signoff` to review and commit.
 6. For the agent, install [Ollama](https://ollama.com) and a model with tool calling
-   (`ollama pull qwen3.6`, about 23 GB; `AGENT_MODEL` picks another). Then press **Investigate uncertain** in
-   the UI, or run `make agent RUN=<id>`. `make agent-dev MODELS=a,b` compares models on your own training rows.
+   (`ollama pull qwen3.6`, about 23 GB; `AGENT_MODEL` picks another). Then press **Let the agent look** on
+   a payment, or run `make agent RUN=<id>`. `make agent-dev MODELS=a,b` compares models on your own training rows.
    `CATEGORIZER=rules` leaves everything but the fixed keyword rules to the agent. `make learn` writes or revises the
    rulebook, which is optional; `LEARNER_MODEL` picks its model. `make decision-model` prepares the
    optional second opinion.

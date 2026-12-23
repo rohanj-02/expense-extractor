@@ -69,7 +69,7 @@ flowchart TB
         PIPE["core/pipeline.py<br/>one statement → staged rows"]
         STAGE["core/stage.py<br/>review records, tier-C roll-up, unknowns"]
         AGENT["core/agent.py<br/>investigates uncertain rows,<br/>suggests with evidence"]
-        UI["web/signoff_app.py<br/>stdlib http.server on 127.0.0.1"]
+        UI["web/signoff_app.py + spotlight.py<br/>stdlib http.server on 127.0.0.1"]
         COMMIT["core/commit.py<br/>DB copy + CSV, dedup, double entry"]
     end
     AUTO["scripts/autopilot.py<br/>daily loop"]
@@ -119,10 +119,10 @@ flowchart LR
 
 | Review tier | When | In the UI |
 |---|---|---|
-| **A** | exact memory or a confirmed alias | can be bulk-approved ("Approve new Tier-A") |
-| **B** | rules, merchant tokens, kNN ≥ 0.70 similarity | the leaf category is proposed |
-| **C** | low-confidence kNN, LLM placements | the **parent** category is proposed; you narrow it |
-| unknown | nothing confident, or the LLM reply was rejected | blank picker, highlighted; cannot be committed until tagged |
+| **A** | exact memory or a confirmed alias | already sorted: approved with the rest at sign-off, or opened and changed first |
+| **B** | rules, merchant tokens, kNN ≥ 0.70 similarity | the same, with the leaf category |
+| **C** | low-confidence kNN, LLM placements | waits for you; the **parent** category is proposed until the agent or you narrow it |
+| unknown | nothing confident, or the LLM reply was rejected | waits for you, with no category filled in; cannot be committed until you pick one |
 
 Transfers (card bill payments, ATM withdrawals, investments) are routed before categorization by
 `config/transfer_rules.yaml` plus card-tail detection, and are committed as two linked rows.
@@ -183,15 +183,15 @@ The model is not trusted to follow rules. The code enforces them:
 
 | Rule | How |
 |---|---|
-| It never decides | The result is stored in a separate `agent` field. The row's category and its pending state do not change; "Use" in the UI only fills the picker, and approval is still a separate click |
+| It never decides | The result is stored in a separate `agent` field. The row's category and its pending state do not change; the screen offers the suggestion with its evidence, and only your click files it |
 | No evidence, no suggestion | It must cite ids that its own searches returned. Citing nothing, an unseen id, or only past expenses filed under other categories is rejected |
 | A receipt is not ignored | If the first look holds a receipt that names the payee, for the exact amount, and the suggestion does not use it, the model is asked once to read it. A receipt that names someone else is questioned instead |
 | A habit is weak evidence | Similar amounts alone support only the category that leads among them, only when it has at least a third of them, and only at low confidence |
 | Categories you dropped | If your last ten payments in a broad group all went to its members, a suggestion of the group itself is questioned once |
-| Contested rows are never bulk-approved | "Approve new Tier-A" skips them, even on an exact match with the history |
+| Contested rows are never approved in bulk | They wait on screen one by one, even on an exact match with the history, and sign-off is not offered until each is decided |
 | Honest confidence | Capped at low when it cites only the statement line, at medium when the cited past expenses disagree |
 | Closed set | The category must be one used before for that kind of row (income or expense) |
-| Hostile emails are harmless | Tools only read local files. Nothing sends, writes or fetches, so instructions hidden in an email have nothing to act with, and the UI escapes all text |
+| Hostile emails are harmless | Tools only read local files. Nothing sends, writes or fetches, so instructions hidden in an email have nothing to act with, and the UI only ever shows it as text |
 | It looks before it gives up | "No suggestion" before any search is sent back once. So is giving up on a private name when most payments of that size were for one thing |
 | Bounded | At most 6 model turns per row; the last one offers only the two finishing tools |
 
@@ -211,8 +211,8 @@ each option a probability. With `DECISION_MODEL` set, one of them sees the agent
 probability that can be checked: its answer is shown next to the suggestion, a sure disagreement lowers the confidence, and
 when the agent finds nothing its best option is offered as a guess, marked as one.
 
-The agent is off in the daily loop by default because it takes seconds per row. Press **Investigate uncertain** in
-the UI, run `make agent RUN=<id>`, or set `PIPELINE_AGENT=1`. Results on real data are in the
+The agent is off in the daily loop by default because it takes seconds per row. Press **Let the agent look** on a payment
+in the UI, run `make agent RUN=<id>`, or set `PIPELINE_AGENT=1`. Results on real data are in the
 [README](../README.md#does-it-work-on-real-data).
 
 ### Agent-first mode
