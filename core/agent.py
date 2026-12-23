@@ -55,6 +55,7 @@ SNIPPET_CHARS = 280
 FIRST_LOOK_DAYS = 3       # a receipt this close, for the same amount, is shown before the first turn
 HABIT_DAYS = 180          # what similar amounts on the same account were for, this far either side
 HABIT_MIN = 5             # fewer similar amounts than this say nothing
+HABIT_MAX = 30            # only the closest in time count, because habits change
 CATEGORY_WORDS = 6        # typical words shown with each category
 CONTESTED_SHARE = 0.8     # a merchant is contested when its usual category covers less than this
 
@@ -191,10 +192,11 @@ class ToolBox:
             gap = _days_apart(h.get("date_iso", ""), self.row.get("date_iso", ""))
             if (h.get("account_uid") == account and h.get("type_name") == kind and gap is not None
                     and abs(gap) <= HABIT_DAYS and amount / 2 <= float(h.get("amount") or 0) <= amount * 2):
-                near.setdefault(h.get("zuid") or id(h), h)       # a purchase can be in the history twice
+                near.setdefault(h.get("zuid") or id(h), (abs(gap), h["category"]))   # it can be in the history twice
         if len(near) < HABIT_MIN:
             return None
-        ways = Counter(h["category"] for h in near.values()).most_common(5)
+        near = sorted(near.values())[:HABIT_MAX]
+        ways = Counter(c for _, c in near).most_common(5)
         text = f"{len(near)} payments of {amount / 2:,.0f} to {amount * 2:,.0f} on this account: " + ", ".join(
             f"{c} {n}" for c, n in ways)
         return {"id": self._cite("A", "habit", "similar amounts", text, categories=[c for c, _ in ways]),
@@ -203,7 +205,8 @@ class ToolBox:
 
     def _search_emails(self, text: str = "", amount=None) -> dict:
         toks, amt = self._query(text, amount)
-        hits = []
+        line = self.row.get("descriptor", "")
+        payee, hits = _tokens(line) + _tokens(brand_for(line) or ""), []
         for i, e in enumerate(self.emails):
             gap = _days_apart(e.get("date_iso", ""), self.row.get("date_iso", ""))
             if gap is None or abs(gap) > EMAIL_WINDOW_DAYS:
@@ -213,15 +216,16 @@ class ToolBox:
             words = sum(any(_same_token(t, d) for d in doc) for t in toks)
             same = amt is not None and any(_same_amount(a, amt) for a in e.get("amounts") or [])
             if words or same:
-                hits.append((-(words + 2 * same), abs(gap), i, e, gap, body))
+                named = any(_same_token(t, d) for t in payee for d in doc)
+                hits.append((-(words + 2 * same), abs(gap), i, e, gap, body, named))
         hits.sort(key=lambda x: x[:3])
         out = []
-        for *_, e, gap, body in hits[:MAX_HITS]:
+        for *_, e, gap, body, named in hits[:MAX_HITS]:
             rid = self._cite("E", e.get("message_id") or str(id(e)), "email",
                              f'{e.get("date_iso")} · {e.get("from_addr")} · {e.get("subject")}',
-                             alert=bool(e.get("_is_bank_alert")))
+                             alert=bool(e.get("_is_bank_alert")), names_payee=named)
             out.append({"id": rid, "date": e.get("date_iso"), "days_from_transaction": gap,
-                        "from": e.get("from_addr"), "subject": e.get("subject"),
+                        "from": e.get("from_addr"), "subject": e.get("subject"), "names_the_payee": named,
                         "amounts": (e.get("amounts") or [])[:6], "text": self._snippet(body, toks, amt)})
         return {"matches": len(hits), "searched_days_either_side": EMAIL_WINDOW_DAYS, "results": out}
 
@@ -386,7 +390,7 @@ search that found nothing: two or three different ones are enough.
 A matching amount alone, with a different merchant, is weak.
 - When the same merchant was filed in different ways, a receipt decides: file by what was bought. Without a \
 receipt, use the way it was filed most in recent months ("last" shows when each was last used), with low confidence.
-- A receipt from another merchant than the one the line names is not this purchase, even if an amount matches.
+- An email that does not name the payee (names_the_payee) is usually another purchase, even if an amount matches.
 - A bank's or payment app's alert only confirms the payment. It does not say what was bought.
 - If the searches find nothing but the line names a business whose type you know, suggest the category that fits \
 it and cite T, with low confidence.
@@ -516,9 +520,9 @@ class Agent:
         # The list is in the prompt as well as in the tool's enum: some chat templates drop enums.
         messages = [{"role": "system", "content": SYSTEM + self._category_lines(cats)},
                     {"role": "user", "content": _task(row, look)}]
-        # Receipts the model may not pass over in silence: same amount, close in date, not a bank's alert.
-        unread = [m["id"] for m in look["receipts_for_this_amount"] if not box.seen[m["id"]]["alert"]]
-        asked_child = done = False
+        # Receipts the model may not pass over in silence: same payee and amount, close in date, not a bank's alert.
+        unread = [m["id"] for m in look["receipts_for_this_amount"] if m["names_the_payee"] and not box.seen[m["id"]]["alert"]]
+        asked_child = asked_payee = done = False
         children = {c: [k for k in cats if self.parents.get(k) == c] for c in cats}
         for step in range(self.max_steps):
             last = step == self.max_steps - 1
@@ -554,6 +558,14 @@ class Agent:
                                    "use it. A receipt says more than a similar name. If it can be this purchase, file by "
                                    "what was bought and cite it. If it cannot, repeat your suggestion")
                         unread = []             # asked once; the second answer stands
+                    if (problem is None and not asked_payee and not last and any(i[0] == "E" for i in args["evidence"])
+                            and all(i == "T" or (i[0] == "E" and not box.seen[i]["names_payee"]) for i in args["evidence"])):
+                        problem = ("that email does not name the payee on the statement line, so the same amount may be a "
+                                   "coincidence. If the line names a business, file by that business. If it is a person's "
+                                   "name, only a ride receipt fits a driver; otherwise look at "
+                                   "similar_amounts_on_this_account. Repeat your suggestion only if the "
+                                   "email clearly is this payment")
+                        asked_payee = True
                     if problem is None and not asked_child and not last:
                         said = " ".join([row.get("descriptor", ""), *(box.seen[i]["text"].split(" · filed under ")[0]
                                                                       for i in args["evidence"] if i[0] in "HE")])

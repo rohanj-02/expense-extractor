@@ -130,6 +130,7 @@ def get_backend() -> Optional[LLMBackend]:
 # ---------------------------------------------------------------------------
 
 DEFAULT_AGENT_MODEL = "gpt-oss:20b"
+RETRY_TEMPERATURE = 0.4   # at 0 a model repeats the same broken call
 MAX_TURN_TOKENS = 3000    # thinking included; a turn cut off here is asked again without thinking
 
 
@@ -163,14 +164,14 @@ class OllamaChat:
             msg, cut_off = {}, True
         if cut_off and not msg.get("tool_calls"):
             calmer = self.think if self.think in ("", False) else "low" if self.model.startswith(("gpt-oss", "muse")) else False
-            msg, _ = self._turn(messages, tools, calmer, seed=43)
+            msg, _ = self._turn(messages, tools, calmer, temperature=RETRY_TEMPERATURE)
         return msg
 
-    def _turn(self, messages: list[dict], tools: list[dict], think, seed: int = 42) -> tuple[dict, bool]:
+    def _turn(self, messages: list[dict], tools: list[dict], think, temperature: float = 0) -> tuple[dict, bool]:
         """One reply, and whether it hit the length limit: a small model can think in circles."""
         body = json.dumps({
             "model": self.model, "messages": messages, "tools": tools, "stream": False,
-            "options": {"temperature": 0, "seed": seed, "num_ctx": self.context, "num_predict": self.max_tokens},
+            "options": {"temperature": temperature, "seed": 42, "num_ctx": self.context, "num_predict": self.max_tokens},
             **({"think": think} if think != "" else {}),
         }).encode()
         req = urllib.request.Request(f"{self.host}/api/chat", data=body,
