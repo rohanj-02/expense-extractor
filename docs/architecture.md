@@ -131,14 +131,21 @@ Transfers (card bill payments, ATM withdrawals, investments) are routed before c
 
 Everything above is a fixed pipeline: the same steps in the same order. That is right for most rows and
 useless for the rest, because explaining a cryptic line takes looking around, and where to look depends on
-what turns up. So three kinds of rows can go to an agent (`core/agent.py`): those the cascade leaves
-**unknown**, those in **tier C**, and **contested** ones, whose merchant you filed in different ways before
-(a marketplace, say). The agent is a local model in a loop with three read-only tools, which chooses its own
-searches and decides when it has seen enough.
+what turns up. So four kinds of rows can go to an agent (`core/agent.py`): those the cascade leaves
+**unknown**, those in **tier C**, **contested** ones, whose merchant you filed in different ways before
+(a marketplace, say), and **misfits**, whose category you never used for money going that way (a salary filed
+as rent). The agent is a local model in a loop with three read-only tools, which chooses its own searches and
+decides when it has seen enough.
 
 Before its first turn, code gathers a **first look**: receipts for the same amount within three days, the
 closest past expenses, and, when the line shows a well-known company's legal name, the brand behind it
-(`core/legal_names.py`). Often that is enough to answer at once.
+(`core/legal_names.py`). It also says what your other payments of about that size on the same account were for,
+because a driver or a stall is paid under a private name and nothing else can explain it. Often that is enough
+to answer at once.
+
+A category's name rarely says what you use it for, so the list in the prompt shows, for each one, how often and
+how recently you used it and the words that mark it in your own history. The model sees recent use because
+people change how they file.
 
 `search_past_expenses` is the agent's memory of human decisions. It covers the labelled history (every
 expense you categorized in the app, and the bank lines matched to them) plus every row you have approved in
@@ -165,7 +172,9 @@ The model is not trusted to follow rules. The code enforces them:
 |---|---|
 | It never decides | The result is stored in a separate `agent` field. The row's category and its pending state do not change; "Use" in the UI only fills the picker, and approval is still a separate click |
 | No evidence, no suggestion | It must cite ids that its own searches returned. Citing nothing, an unseen id, or only past expenses filed under other categories is rejected |
-| A receipt is not ignored | If the first look holds a receipt for the exact amount and the suggestion does not use it, the model is asked once to read it |
+| A receipt is not ignored | If the first look holds a receipt that names the payee, for the exact amount, and the suggestion does not use it, the model is asked once to read it. A receipt that names someone else is questioned instead |
+| A habit is weak evidence | Similar amounts alone support only the category that leads among them, only when it has at least a third of them, and only at low confidence |
+| Categories you dropped | If your last ten payments in a broad group all went to its members, a suggestion of the group itself is questioned once |
 | Contested rows are never bulk-approved | "Approve new Tier-A" skips them, even on an exact match with the history |
 | Honest confidence | Capped at low when it cites only the statement line, at medium when the cited past expenses disagree |
 | Closed set | The category must be one used before for that kind of row (income or expense) |

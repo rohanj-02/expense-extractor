@@ -32,7 +32,7 @@ you need no model; to watch the agent run live on Ollama, use `DEMO_AGENT_LIVE=1
 
 In the UI you can open a statement, change categories, approve or reject rows, and commit. Commit writes to
 a *copy* of the database plus a CSV import file. You can also upload the sample PDFs yourself (the savings
-statement's password is `demo1234`). `make demo-ui` reopens the UI later; `make test` runs the 137 tests.
+statement's password is `demo1234`). `make demo-ui` reopens the UI later; `make test` runs the test suite.
 
 ## The problem
 
@@ -132,58 +132,67 @@ expenses from January to May to learn from, and 100 from June to test on.
 | Kind of test row | Rows | Categorizer alone | With the agent |
 |---|---|---|---|
 | A merchant from the history | 70 | 70 | 70 |
-| A marketplace filed in different ways; the receipt decides | 11 | 3 | 9 |
-| A new merchant; an email shows what was bought | 10 | 0 | 9 |
+| A marketplace filed in different ways; the receipt decides | 11 | 3 | 11 |
+| A new merchant; an email shows what was bought | 10 | 0 | 10 |
 | A known payee under another name; past expenses explain it | 6 | 5 | 6 |
 | Nothing explains it, so the agent should say so | 3 | 0 | 0 |
-| **All** | **100** | **78%** | **94%** |
+| **All** | **100** | **78%** | **97%** |
 
 The most anyone could score is 97%, because three rows have no evidence on purpose. The agent's turns are a
-recording of a live `gpt-oss:20b` run; an earlier live run also scored 94%. The first version of the data scored 93%.
-After that run, 25 training rows with an owner's note were added, because nothing in the history showed how the
-owner files some marketplace purchases. The test rows did not change. `make benchmark` repeats the scoring.
+recording of a live `qwen3.6` run. Live runs of slightly earlier versions scored 95% and 96%, and `gpt-oss:20b`, the
+first model used, 94%. The first version of the data scored 93%; after that run, 25 training rows with an owner's note
+were added, because nothing in the history showed how the owner files some marketplace purchases. The test rows did not
+change. `make benchmark` repeats the scoring.
 
 ## Does it work on real data?
 
-Partly, and it is well short of its target of 95%. These are the only real-data numbers in this repository: scores
-against categories the owner had assigned by hand, with nothing else from that data. "With the agent" means every
+It helps a lot, and it is still short of its target of 95%. These are the only real-data numbers in this repository:
+scores against categories the owner had assigned by hand, with nothing else from that data. "With the agent" means every
 suggestion accepted as is.
 
 **Cross-validation.** 189 labelled rows in 5 folds; each fold is scored with its own rows removed from the history.
-The agent ran three times on the same code.
+The final code ran twice.
 
-| Rows scored | n | Categorizer alone | With the agent, three runs | Gain per fold, mean ± SD |
+| Rows scored | n | Categorizer alone | With the agent, two runs | Gain per fold, mean ± SD |
 |---|---|---|---|---|
-| All | 189 | 69% (131) | 77%, 78%, 78% (145, 148, 148) | +8.3 ± 2.5 points |
-| Without lines that say UPI | 180 | 70% (126) | 77%, 78%, 78% (138, 140, 140) | +7.1 ± 2.9 points |
-| Also without the card used for UPI payments | 145 | 75% (109) | 83%, 84%, 84% (120, 122, 122) | +7.8 ± 3.3 points |
+| All | 189 | 69% (131) | 85%, 84% (160, 159) | +14.9 ± 2.8 points |
+| Without lines that say UPI | 180 | 70% (126) | 84%, 83% (151, 150) | +13.3 ± 4.0 points |
+| Also without the card used for UPI payments | 145 | 75% (109) | 87%, 87% (126, 126) | +10.9 ± 4.7 points |
 
-**Holdout.** 44 rows, scored three times with the same code.
+**Holdout.** 44 rows, scored once with the final code.
 
-| Rows scored | n | Categorizer alone | With the agent, all three runs |
+| Rows scored | n | Categorizer alone | With the agent |
 |---|---|---|---|
-| All | 44 | 70% (31) | 73% (32) |
-| Without lines that say UPI | 41 | 71% (29) | 71% (29) |
-| Also without the card used for UPI payments | 29 | 79% (23) | 79% (23) |
+| All | 44 | 70% (31) | 77% (34) |
+| Also without the card used for UPI payments | 29 | 79% (23) | 86% (25) |
 
-- **The gain shows in every fold but not on the holdout.** Per fold it ranges from 6 to 11 points on all rows. On the
-  holdout the agent fixed one row, a UPI one. The two do not strictly conflict, since 44 rows are too few to measure an
-  effect this size, but the holdout does not confirm the gain.
-- **The folds are optimistic.** The agent was developed on them. They are also split at random, so the history
-  includes purchases made after the test rows. Scoring October to December with only earlier history, in one run, gave
-  **52% alone and 62% with the agent** (53 and 63 of 101). The same rows score 65% and 71 to 73% in the folds. The
-  lower pair is closer to daily use.
-- **The holdout is no longer untouched.** It has been scored several times, by earlier versions too, though nothing was
-  tuned on its rows. Its split looks ordinary: dates, accounts, merchants and difficulty are all within what random
-  splits of the same data give.
+- **The folds are optimistic.** The agent was developed on them: its mistakes there were read and the general ones
+  fixed. They are also split at random, so the history includes purchases made after the test rows.
+- **The holdout is no longer untouched.** Earlier versions were scored on it several times, though nothing was tuned on
+  its rows. With 44 rows, one row is more than 2 points.
+- **There is a ceiling.** The rows that are still wrong mostly have no clue anywhere, such as a gift bought at a clothes
+  shop, or were filed differently from the same purchase in another month. Picking the better of two models' answers on
+  every row, with the labels in hand, would still reach only 91% without UPI payments.
 - **Why UPI is shown separately:** a payment to a person rarely says what it was for, so its label often cannot be
   recovered from the data. The choice to separate it was made after seeing results, so all rows are reported too.
-- **The agent's confidence is informative.** Over the three runs its suggestions were right 59 of 64 times at high
-  confidence, 8 of 12 at medium and 56 of 99 at low. Treat a low one as a hint.
-- **It rarely does harm.** Accepting everything broke one previously right row in one run, and none in the other two.
-- **Tier-A precision** on the holdout is 85% (11 of 13), against a target of 99%.
-- **Model choice**, made with an earlier version of the agent: `gpt-oss:20b` made 13 wrong suggestions on the folds.
-  `qwen3:8b` came close on accuracy but made 31, because it almost never declines.
+- **The agent's confidence is informative.** Over the two runs its suggestions were right 76 of 90 times at high
+  confidence and 35 of 66 at medium or low. Treat a low one as a hint.
+- **It rarely does harm.** Accepting everything broke 1 previously right row in one run and 1 in the other.
+
+**Which model.** All ran on this computer (an M5 Pro with 48 GB), on the same folds and the same version of the agent,
+slightly older than the final one.
+
+| Model | All 189 | Without UPI payments, 145 | Typical time per row |
+|---|---|---|---|
+| `inkling-2-mini:26b`, low thinking | 87% (164) | 88% (128) | 5 s |
+| `qwen3.6`, thinking off | 86% (163) | 90% (130) | 4 s |
+| `muse-glimmer-1.5:30b`, low thinking | 85% (161) | 87% (126) | 18 s |
+| `gemma4:26b`, thinking off | 82% (155) | 87% (126) | 2 s |
+| `gpt-oss:20b`, low thinking, the earlier default | 80% (151) | 84% (122) | 11 s |
+
+The first three are too close to call: 3 rows separate them, and repeated runs of one model have differed by as many.
+`qwen3.6` is the default because it is fast and does best without UPI payments. `gpt-oss` shared the computer with other
+tests, so its time is on the high side.
 
 ## Repository layout
 
@@ -215,7 +224,7 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
    `connectors/statements/pdf_parser.py`); ruled tables work without one.
 5. Daily: `make autopilot`, then `make signoff` to review and commit.
 6. For the agent, install [Ollama](https://ollama.com) and a model with tool calling
-   (`ollama pull gpt-oss:20b`, about 14 GB; `AGENT_MODEL` picks another). Then press **Investigate uncertain** in
+   (`ollama pull qwen3.6`, about 23 GB; `AGENT_MODEL` picks another). Then press **Investigate uncertain** in
    the UI, or run `make agent RUN=<id>`. `make agent-dev MODELS=a,b` compares models on your own training rows.
 
 ## Privacy
@@ -229,7 +238,7 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
 ## Development
 
 ```bash
-make test           # 137 tests, synthetic data only
+make test           # synthetic data only
 make benchmark      # score the agent on the synthetic benchmark (recorded turns)
 make demo-record    # re-record the demo's agent turns with a live local model
 make samples        # regenerate tests/fixtures and demo/sample_data (byte-identical)
