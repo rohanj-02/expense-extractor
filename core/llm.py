@@ -241,3 +241,10 @@ def get_agent_backend():
     model = os.environ.get("AGENT_MODEL", DEFAULT_AGENT_MODEL)
     return OllamaChat(model=model, host=os.environ.get("OLLAMA_HOST", DEFAULT_HOST),
                       think=os.environ.get("AGENT_THINK", _default_think(model)))
+
+
+def get_learner_backend():
+    """The model that writes the rulebook (core/rulebook.py): LEARNER_MODEL, or the agent's own model."""
+    model = os.environ.get("LEARNER_MODEL") or os.environ.get("AGENT_MODEL", DEFAULT_AGENT_MODEL)
+    return OllamaChat(model=model, host=os.environ.get("OLLAMA_HOST", DEFAULT_HOST), timeout=900, max_tokens=12000,
+                      context=32768, think=os.environ.get("LEARNER_THINK", _default_think(model)))

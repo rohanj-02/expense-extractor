@@ -13,7 +13,7 @@ PORT ?= 5001
 RUN_ARG = $(if $(RUN),--run $(RUN),)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup demo demo-run demo-ui demo-record benchmark benchmark-live test agent agent-dev agent-eval samples privacy-check \
+.PHONY: help setup demo demo-run demo-ui demo-record benchmark benchmark-live test agent learn agent-dev agent-eval samples privacy-check \
         auth introspect golden memory eval ingest extract match categorize stage commit \
         signoff review autopilot clean
 
@@ -33,6 +33,7 @@ help:
 	@echo "  make autopilot      daily loop: ingest → parse → match → categorize → stage"
 	@echo "  make signoff        sign-off UI: review, approve, commit"
 	@echo "  make agent RUN=id   let the local agent investigate a run's uncertain rows"
+	@echo "  make learn          write or revise the agent's rulebook from what you signed off"
 	@echo "  make agent-dev      compare agent models on folds of your training rows (MODELS=a,b)"
 	@echo "  make agent-eval     score the agent once on the sealed holdout"
 	@echo ""
@@ -119,6 +120,10 @@ autopilot:
 # The agent for uncertain rows. Needs Ollama and a tool-calling model (AGENT_MODEL).
 agent:
 	$(OWN) -m core.agent $(RUN_ARG)
+
+# The learner writes rules and lessons for the agent (core/rulebook.py). Run it after signing off a statement.
+learn:
+	$(OWN) -m core.rulebook
 
 agent-dev:
 	$(OWN) eval/run_agent_eval.py --dev $(if $(MODELS),--model $(MODELS),)
