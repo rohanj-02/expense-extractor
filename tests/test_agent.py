@@ -344,15 +344,16 @@ def test_similar_amounts_on_the_account_can_explain_a_payment_to_a_person():
 
 def test_a_broad_group_the_person_no_longer_uses_is_questioned_once():
     row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
-    old = {**_rides(1, category="Transport")[0], "date_iso": "2026-01-05"}
+    old = {**_rides(1, category="Transport")[0], "date_iso": "2026-05-05"}
     broad = call("suggest_category", category="Transport", confidence="low", reason="r", evidence=["T"])
     cab = call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["T"])
     model = Script(broad, cab)
-    assert Agent(model, [old, *_rides(6)], [], [row]).investigate(row)["category"] == "Cab"
+    assert Agent(model, [old, *_rides(10)], [], [row]).investigate(row)["category"] == "Cab"
     assert "no longer files anything under Transport itself" in model.seen[1][0][-1]["content"]
-    assert Agent(Script(broad, broad), [old, *_rides(6)], [], [row]).investigate(row)["category"] == "Transport"
-    still = {**old, "zuid": "R-new", "date_iso": "2026-06-10"}                 # still in use: not asked
-    assert Agent(Script(broad), [old, still, *_rides(6)], [], [row]).investigate(row)["category"] == "Transport"
+    assert Agent(Script(broad, broad), [old, *_rides(10)], [], [row]).investigate(row)["category"] == "Transport"
+    still = {**old, "zuid": "R-new", "date_iso": "2026-06-09"}                 # one of the latest ten: not asked
+    for history in ([old, still, *_rides(10)], [old, *_rides(9)]):
+        assert Agent(Script(broad), history, [], [row]).investigate(row)["category"] == "Transport"
 
 
 def test_a_habit_leaves_out_categories_the_person_has_dropped():
@@ -367,7 +368,17 @@ def test_a_habit_alone_must_lead_clearly():
     split = _rides(6) + [h for c in ("Movies", "Snacks", "Rent", "Books") for h in _rides(5, category=c)]    # Cab leads: 6 of 26
     guess = call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["A1", "T"])
     got = Agent(Script(guess), split, [], [row]).investigate(row)
-    assert got["status"] == "no_suggestion" and "proves nothing" in got["steps"][1]["error"]
+    assert got["status"] == "no_suggestion" and "for many things (Cab leads with 6 of 26)" in got["steps"][1]["error"]
+
+
+def test_a_habit_points_to_its_leading_category():
+    row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
+    history = [*_rides(6), {**HISTORY[0], "zuid": "T0", "category": "Transport", "category_uid": "U"}]
+    wrong = call("suggest_category", category="Transport", confidence="low", reason="r", evidence=["A1"])
+    right = call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["A1"])
+    model = Script(wrong, right)
+    assert Agent(model, history, [], [row]).investigate(row)["category"] == "Cab"
+    assert "mostly Cab (6 of 6), not Transport" in model.seen[1][0][-1]["content"]
 
 
 def test_a_habit_needs_enough_payments_on_the_same_account():
@@ -419,3 +430,15 @@ def test_a_receipt_that_does_not_name_the_payee_is_questioned_once():
     assert Agent(Script(by_mail, by_mail), HISTORY, [mail], [row]).investigate(row)["category"] == "Cab"
     named = {**mail, "subject": "Your Kestrel order"}
     assert Agent(Script(by_mail), HISTORY, [named], [row]).investigate(row)["category"] == "Cab"
+
+
+def test_a_transfer_filed_under_a_category_counts_by_the_way_the_money_went():
+    row = {**ROW, "descriptor": "ACH D- CLEARING CORP 77", "amount": 500.0}
+    sent = {"zuid": "V1", "date_iso": "2026-05-01", "descriptor": "ACH D- CLEARING CORP 12", "amount": 500.0,
+            "category": "Investment", "category_uid": "U-INV", "type_name": "transfer_out"}
+    got = Agent(Script(call("suggest_category", category="Investment", confidence="high", reason="r", evidence=["H1"])),
+                [sent], [], [row]).investigate(row)
+    assert (got["category"], got["category_uid"]) == ("Investment", "U-INV")
+    paid = {**row, "predicted_category": "Investment"}
+    assert mark_misfits([paid], [sent, *HISTORY]) == 0
+    assert mark_misfits([{**paid, "type": "income"}], [sent, {**sent, "type_name": "income", "category": "Salary"}]) == 1

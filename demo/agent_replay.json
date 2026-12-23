@@ -94,7 +94,7 @@
       "function": {
        "name": "no_suggestion",
        "arguments": {
-        "reason": "The merchant name 'MYSTERY STORE' is generic and provides no clear category. No past expenses or emails match this specific merchant. While similar amounts on the account were often for Eating out, that pattern is not strong enough to confidently categorize this specific transaction without more evidence."
+        "reason": "The merchant name 'MYSTERY STORE' is generic and provides no clue. No past expenses or emails match this specific payee or amount. The similar amounts on the account are too diverse to determine a single category."
        }
       }
      }
@@ -116,9 +116,17 @@
      },
      {
       "function": {
-       "name": "search_emails",
+       "name": "search_past_expenses",
        "arguments": {
         "amount": 1500
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "text": "UPI PAYEE 1187"
        }
       }
      }
@@ -134,7 +142,7 @@
        "arguments": {
         "category": "Movies",
         "confidence": "high",
-        "reason": "The email confirms this UPI transfer was for a CineMax movie booking.",
+        "reason": "The email confirms this UPI transfer was for a CineMax group booking.",
         "evidence": [
          "E1"
         ]
@@ -147,7 +155,7 @@
   "UPI PAYEE 2234 SPLIT DINNER": [
    {
     "role": "assistant",
-    "content": "The statement line \"UPI PAYEE 2234 SPLIT DINNER\" explicitly mentions \"DINNER,\" which indicates a meal. The amount of 850.0 INR is consistent with a shared dinner expense. Since there are no receipts or past expenses to contradict this, and the text itself provides strong evidence of the nature of the transaction, I can confidently categorize it as \"Eating out.\"",
+    "content": "The statement line \"UPI PAYEE 2234 SPLIT DINNER\" explicitly mentions \"DINNER\", which indicates a meal. The amount of 850.0 INR is consistent with a dinner for multiple people or a substantial single meal. Since there are no receipts or past expenses to contradict this, and the text itself provides strong evidence of the nature of the expense, I can confidently categorize it as \"Eating out\".",
     "tool_calls": [
      {
       "function": {
@@ -155,7 +163,7 @@
        "arguments": {
         "category": "Eating out",
         "confidence": "high",
-        "reason": "The line explicitly mentions \"DINNER,\" indicating a meal at a restaurant or similar establishment.",
+        "reason": "The statement line explicitly mentions \"DINNER\", indicating a meal at a restaurant or similar establishment.",
         "evidence": [
          "T"
         ]

@@ -57,7 +57,8 @@ HABIT_DAYS = 180          # what similar amounts on the same account were for, t
 HABIT_MIN = 5             # fewer similar amounts than this say nothing
 HABIT_MAX = 30            # only the closest in time count, because habits change
 HABIT_SHARE = 1 / 3       # a habit alone supports only its leading category, and only from this share
-GROUP_DAYS = 60           # a broad group not used itself for this long, while its members were, has been left behind
+LATEST_IN_GROUP = 10      # a broad group that none of this many latest payments in it use has been left behind
+IN_USE_DAYS = 60          # a category not used this close to the row says nothing about the row's habit
 CATEGORY_WORDS = 6        # typical words shown with each category
 CONTESTED_SHARE = 0.8     # a merchant is contested when its usual category covers less than this
 
@@ -189,11 +190,11 @@ class ToolBox:
         amount, account = self.row.get("amount"), self.row.get("account_uid")
         if not amount or not account:
             return None
-        kind, near = self.row.get("type") or "expense", {}
+        kind, near = flow(self.row), {}
         gaps = [(_days_apart(h.get("date_iso", ""), self.row.get("date_iso", "")), h) for h in self.history]
-        in_use = {h.get("category") for gap, h in gaps if gap is not None and abs(gap) <= GROUP_DAYS}   # people drop categories
+        in_use = {h.get("category") for gap, h in gaps if gap is not None and abs(gap) <= IN_USE_DAYS}   # people drop categories
         for gap, h in gaps:
-            if (h.get("account_uid") == account and h.get("category") in in_use and h.get("type_name") == kind and gap is not None
+            if (h.get("account_uid") == account and h.get("category") in in_use and flow(h) == kind and gap is not None
                     and abs(gap) <= HABIT_DAYS and amount / 2 <= float(h.get("amount") or 0) <= amount * 2):
                 near.setdefault(h.get("zuid") or id(h), (abs(gap), h["category"]))
         if len(near) < HABIT_MIN:
@@ -273,20 +274,26 @@ class ToolBox:
         return {"matches": len(near), "results": out}
 
 
+def flow(r: dict) -> str:
+    """Which way the money went, "income" or "expense", which is all a statement shows. The app also has
+    transfers, and some are filed under a category (money moved into investments, say). They count too."""
+    return "income" if (r.get("type_name") or r.get("type")) in ("income", "transfer_in") else "expense"
+
+
 def mark_contested(rows: list[dict], history: list[dict], emails: list[dict]) -> int:
     """Flag the rows whose merchant was filed in different ways before. Returns how many.
 
     Either the same statement line has a mixed record, or its most distinctive repeated word does
     and there is a receipt for the amount that could settle it, or the only past line like it was
     filed against the merchant's usual way."""
-    docs = [(frozenset(_tokens(h.get("descriptor", ""))), h["category"], h.get("type_name")) for h in history
+    docs = [(frozenset(_tokens(h.get("descriptor", ""))), h["category"], flow(h)) for h in history
             if h.get("category") and h["category"] != "Uncategorized"]
     df = Counter(t for toks, *_ in docs for t in toks)
     def mixed(cats: list[str], least: int) -> bool:
         return len(cats) >= least and Counter(cats).most_common(1)[0][1] / len(cats) < CONTESTED_SHARE
     n = 0
     for r in rows:
-        toks, kind = frozenset(_tokens(r.get("descriptor", ""))), r.get("type") or "expense"
+        toks, kind = frozenset(_tokens(r.get("descriptor", ""))), flow(r)
         if not toks or r.get("is_transfer") or r.get("already_in_mm"):
             continue
         hit = mixed([c for d, c, k in docs if d == toks and k == kind], 2)
@@ -310,10 +317,10 @@ def mark_misfits(rows: list[dict], history: list[dict]) -> int:
     filed as rent. The categorizer only reads the text, so it cannot notice. Returns how many."""
     used: dict[str, set] = {}
     for h in history:
-        used.setdefault(h.get("type_name") or "expense", set()).add(h.get("category"))
+        used.setdefault(flow(h), set()).add(h.get("category"))
     n = 0
     for r in rows:
-        cat, kinds = r.get("predicted_category"), used.get(r.get("type") or "expense")
+        cat, kinds = r.get("predicted_category"), used.get(flow(r))
         if (kinds and cat and cat != "Uncategorized" and cat not in kinds
                 and not r.get("is_transfer") and not r.get("already_in_mm")):
             r["misfit"] = True
@@ -419,7 +426,7 @@ def _plain(name) -> str:
 
 def _task(row: dict, first_look: dict) -> str:
     lines = [f'Statement line (T): {row.get("descriptor", "")}', f'Amount: {row.get("amount")} {row.get("currency") or ""}'.rstrip(),
-             f'Date: {row.get("date_iso")}', f'Type: {row.get("type") or "expense"}']
+             f'Date: {row.get("date_iso")}', f'Type: {flow(row)}']
     guess = row.get("predicted_category")
     if guess and guess != "Uncategorized":
         lines.append(f'The program\'s guess: {guess}'
@@ -445,9 +452,9 @@ class Agent:
 
     def _categories(self, row: dict) -> dict[str, str]:
         """{category name: uid} used before for this kind of row (income or expense)."""
-        kind = "income" if row.get("type") == "income" else "expense"
+        kind = flow(row)
         counts = Counter((h["category"], h.get("category_uid") or "") for h in self.history
-                         if h.get("category") and h["category"] != "Uncategorized" and h.get("type_name") == kind)
+                         if h.get("category") and h["category"] != "Uncategorized" and flow(h) == kind)
         out: dict[str, str] = {}
         for (name, uid), _ in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
             out.setdefault(name, uid)
@@ -480,15 +487,15 @@ class Agent:
                          f"such as: {typical(c)}]" for c in cats)
 
     def _moved_on(self, group: str, members: list[str], day: str) -> Counter:
-        """People start with broad groups and later split them. If nothing was filed under the group itself
-        in the weeks before the row, but things were under its members: those members, with counts."""
-        recent: dict = {}                    # by id, because a purchase can be in the history twice
+        """People start with broad groups and later split them. If the latest payments before the row, among
+        those in this group, were all filed under its members: those members, with counts."""
+        family: dict = {}                    # by id, because a purchase can be in the history twice
         for h in self.history:
             gap = _days_apart(day, h.get("date_iso", ""))
-            if h.get("category") and gap is not None and 0 <= gap <= GROUP_DAYS:
-                recent[h.get("zuid") or id(h)] = h["category"]
-        used = Counter(c for c in recent.values() if c in members)
-        return used if group not in recent.values() and sum(used.values()) >= HABIT_MIN else Counter()
+            if gap is not None and gap >= 0 and (h.get("category") == group or h.get("category") in members):
+                family.setdefault(h.get("zuid") or id(h), (gap, h["category"]))
+        latest = Counter(c for _, c in sorted(family.values())[:LATEST_IN_GROUP])
+        return latest if sum(latest.values()) == LATEST_IN_GROUP and group not in latest else Counter()
 
     @staticmethod
     def _problem(args: dict, categories: dict, seen: dict) -> Optional[str]:
@@ -511,10 +518,15 @@ class Agent:
         if past and not any(p["category"] == cat for p in past):
             return f"none of the past expenses you cite was filed under {cat}"
         if set(cited) <= {"A1", "T"} and "A1" in cited:
-            n, of, most = seen["A1"]["ways"].get(cat, 0), seen["A1"]["of"], max(seen["A1"]["ways"].values())
-            if n < most or n < HABIT_SHARE * of:
-                return (f"only {n} of {of} similar amounts were {cat}, which proves nothing on its own. Cite T if the line "
-                        "itself says what was bought, find other evidence, or finish with no_suggestion")
+            ways, of = seen["A1"]["ways"], seen["A1"]["of"]
+            lead = max(ways, key=ways.get)
+            if ways[lead] < HABIT_SHARE * of:
+                return (f"those similar amounts were for many things ({lead} leads with {ways[lead]} of {of}), so they are no "
+                        "evidence on their own. Cite T only if the line itself says what was bought, find something else, "
+                        "or finish with no_suggestion")
+            if ways.get(cat, 0) < ways[lead]:
+                return (f"the similar amounts you cite were mostly {lead} ({ways[lead]} of {of}), not {cat}. Suggest {lead} if "
+                        "that fits a line like this, or cite what points to your category")
         return None
 
     @staticmethod
@@ -594,8 +606,8 @@ class Agent:
                                        "this purchase, suggest it instead. If it is not, repeat your suggestion")
                             asked_child = True
                         elif now:
-                            problem = (f"this person no longer files anything under {args['category']} itself. In the "
-                                       f"{GROUP_DAYS} days before this line they used "
+                            problem = (f"this person no longer files anything under {args['category']} itself: the last "
+                                       f"{LATEST_IN_GROUP} in that group were "
                                        f"{', '.join(f'{c} {n}x' for c, n in now.most_common())}. Suggest the one of these that "
                                        "fits best, or repeat your suggestion if none can")
                             asked_child = True

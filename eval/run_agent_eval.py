@@ -49,9 +49,10 @@ def _dump(path: Path, rows: list[dict]) -> None:
 
 def _as_row(rec: dict, res: dict) -> dict:
     """A labelled record as the agent sees it in production: a staged row, WITHOUT its label."""
+    from core.agent import flow
     unknown = res["category"] == "Uncategorized"
     return {"zuid": rec.get("zuid"), "account_uid": rec.get("account_uid"), "descriptor": rec.get("descriptor", ""), "amount": rec.get("amount"),
-            "currency": rec.get("currency"), "date_iso": rec.get("date_iso"), "type": rec.get("type_name") or "expense",
+            "currency": rec.get("currency"), "date_iso": rec.get("date_iso"), "type": flow(rec),
             "predicted_category": res["category"], "tier_abc": res["tier_abc"], "needs_review": unknown}
 
 
