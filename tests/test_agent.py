@@ -342,6 +342,34 @@ def test_similar_amounts_on_the_account_can_explain_a_payment_to_a_person():
     assert Agent(Script(other), HISTORY + _rides(6), [], [row]).investigate(row)["status"] == "no_suggestion"
 
 
+def test_a_broad_group_the_person_no_longer_uses_is_questioned_once():
+    row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
+    old = {**_rides(1, category="Transport")[0], "date_iso": "2026-01-05"}
+    broad = call("suggest_category", category="Transport", confidence="low", reason="r", evidence=["T"])
+    cab = call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["T"])
+    model = Script(broad, cab)
+    assert Agent(model, [old, *_rides(6)], [], [row]).investigate(row)["category"] == "Cab"
+    assert "no longer files anything under Transport itself" in model.seen[1][0][-1]["content"]
+    assert Agent(Script(broad, broad), [old, *_rides(6)], [], [row]).investigate(row)["category"] == "Transport"
+    still = {**old, "zuid": "R-new", "date_iso": "2026-06-10"}                 # still in use: not asked
+    assert Agent(Script(broad), [old, still, *_rides(6)], [], [row]).investigate(row)["category"] == "Transport"
+
+
+def test_a_habit_leaves_out_categories_the_person_has_dropped():
+    row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
+    dropped = [{**h, "date_iso": f"2026-02-{i + 1:02d}"} for i, h in enumerate(_rides(9, category="Transport"))]
+    look = ToolBox(row, dropped + _rides(6), [], [row]).first_look()["similar_amounts_on_this_account"]
+    assert look["were_for"] == {"Cab": 6}
+
+
+def test_a_habit_alone_must_lead_clearly():
+    row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
+    split = _rides(6) + [h for c in ("Movies", "Snacks", "Rent", "Books") for h in _rides(5, category=c)]    # Cab leads: 6 of 26
+    guess = call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["A1", "T"])
+    got = Agent(Script(guess), split, [], [row]).investigate(row)
+    assert got["status"] == "no_suggestion" and "proves nothing" in got["steps"][1]["error"]
+
+
 def test_a_habit_needs_enough_payments_on_the_same_account():
     row = {**ROW, "descriptor": "RAMESH K", "amount": 120.0, "account_uid": "ACC1"}
     for history in (_rides(4), _rides(9, account="ACC2")):

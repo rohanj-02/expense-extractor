@@ -1,5 +1,5 @@
 {
- "model": "gpt-oss:20b",
+ "model": "qwen3.6",
  "turns": {
   "POS NOODLE NEST 42": [
    {
@@ -10,53 +10,15 @@
       "function": {
        "name": "search_past_expenses",
        "arguments": {
-        "amount": 410,
-        "text": "Noodle Nest"
+        "text": "NOODLE NEST"
        }
       }
-     }
-    ]
-   },
-   {
-    "role": "assistant",
-    "content": "",
-    "tool_calls": [
+     },
      {
       "function": {
        "name": "search_emails",
        "arguments": {
-        "amount": 410,
-        "text": "Noodle Nest"
-       }
-      }
-     }
-    ]
-   },
-   {
-    "role": "assistant",
-    "content": "",
-    "tool_calls": [
-     {
-      "function": {
-       "name": "search_past_expenses",
-       "arguments": {
-        "amount": 410,
-        "text": "Noodle"
-       }
-      }
-     }
-    ]
-   },
-   {
-    "role": "assistant",
-    "content": "",
-    "tool_calls": [
-     {
-      "function": {
-       "name": "search_past_expenses",
-       "arguments": {
-        "amount": 410,
-        "text": "Nest"
+        "text": "NOODLE NEST"
        }
       }
      }
@@ -72,10 +34,10 @@
        "arguments": {
         "category": "Eating out",
         "confidence": "low",
+        "reason": "The merchant name 'Noodle Nest' strongly suggests a restaurant or food establishment.",
         "evidence": [
          "T"
-        ],
-        "reason": "POS NOODLE NEST is a food outlet"
+        ]
        }
       }
      }
@@ -91,8 +53,15 @@
       "function": {
        "name": "search_past_expenses",
        "arguments": {
-        "amount": 333,
-        "text": "MYSTERY"
+        "text": "MYSTERY STORE"
+       }
+      }
+     },
+     {
+      "function": {
+       "name": "search_emails",
+       "arguments": {
+        "text": "MYSTERY STORE"
        }
       }
      }
@@ -104,18 +73,18 @@
     "tool_calls": [
      {
       "function": {
-       "name": "search_emails",
+       "name": "suggest_category",
        "arguments": {
-        "amount": 333,
-        "text": "MYSTERY"
+        "category": "Eating out",
+        "confidence": "low",
+        "reason": "The most frequent category for similar amounts on this account is Eating out.",
+        "evidence": [
+         "A1"
+        ]
        }
       }
      }
     ]
-   },
-   {
-    "role": "assistant",
-    "content": "{\"reason\":\"No evidence from past expenses or emails to determine a category. The merchant name “MYSTERY STORE” is too generic to infer a specific category. The user should review the transaction and decide how to file it.\"}"
    },
    {
     "role": "assistant",
@@ -125,7 +94,7 @@
       "function": {
        "name": "no_suggestion",
        "arguments": {
-        "reason": "No evidence to support a specific category for the transaction."
+        "reason": "The merchant name 'MYSTERY STORE' is generic and provides no clear category. No past expenses or emails match this specific merchant. While similar amounts on the account were often for Eating out, that pattern is not strong enough to confidently categorize this specific transaction without more evidence."
        }
       }
      }
@@ -141,23 +110,15 @@
       "function": {
        "name": "search_past_expenses",
        "arguments": {
-        "amount": 1500,
-        "text": "UPI"
+        "text": "UPI PAYEE"
        }
       }
-     }
-    ]
-   },
-   {
-    "role": "assistant",
-    "content": "",
-    "tool_calls": [
+     },
      {
       "function": {
        "name": "search_emails",
        "arguments": {
-        "amount": 1500,
-        "text": "UPI"
+        "amount": 1500
        }
       }
      }
@@ -173,10 +134,10 @@
        "arguments": {
         "category": "Movies",
         "confidence": "high",
+        "reason": "The email confirms this UPI transfer was for a CineMax movie booking.",
         "evidence": [
          "E1"
-        ],
-        "reason": "The email confirms a cinema booking with the same amount and UPI reference."
+        ]
        }
       }
      }
@@ -186,71 +147,18 @@
   "UPI PAYEE 2234 SPLIT DINNER": [
    {
     "role": "assistant",
-    "content": "",
-    "tool_calls": [
-     {
-      "function": {
-       "name": "search_past_expenses",
-       "arguments": {
-        "amount": 850,
-        "text": "DINNER"
-       }
-      }
-     }
-    ]
-   },
-   {
-    "role": "assistant",
-    "content": "",
-    "tool_calls": [
-     {
-      "function": {
-       "name": "search_past_expenses",
-       "arguments": {
-        "amount": 850,
-        "text": "SPLIT DINNER"
-       }
-      }
-     }
-    ]
-   },
-   {
-    "role": "assistant",
-    "content": "",
-    "tool_calls": [
-     {
-      "function": {
-       "name": "search_emails",
-       "arguments": {
-        "amount": 850,
-        "text": "DINNER"
-       }
-      }
-     }
-    ]
-   },
-   {
-    "role": "assistant",
-    "content": "{\"category\":\"Eating out\",\"confidence\":\"low\",\"evidence\":[\"T\"],\"reason\":\"The transaction is a UPI payment for a split dinner, which is a typical eating out expense.\"}"
-   },
-   {
-    "role": "assistant",
-    "content": "{\"category\":\"Eating out\",\"confidence\":\"low\",\"evidence\":[\"T\"],\"reason\":\"The transaction is a UPI payment for a split dinner, which is a typical eating out expense.\"}"
-   },
-   {
-    "role": "assistant",
-    "content": "",
+    "content": "The statement line \"UPI PAYEE 2234 SPLIT DINNER\" explicitly mentions \"DINNER,\" which indicates a meal. The amount of 850.0 INR is consistent with a shared dinner expense. Since there are no receipts or past expenses to contradict this, and the text itself provides strong evidence of the nature of the transaction, I can confidently categorize it as \"Eating out.\"",
     "tool_calls": [
      {
       "function": {
        "name": "suggest_category",
        "arguments": {
         "category": "Eating out",
-        "confidence": "low",
+        "confidence": "high",
+        "reason": "The line explicitly mentions \"DINNER,\" indicating a meal at a restaurant or similar establishment.",
         "evidence": [
          "T"
-        ],
-        "reason": "The transaction is a UPI payment for a split dinner, which is a typical eating out expense."
+        ]
        }
       }
      }

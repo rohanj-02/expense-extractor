@@ -129,7 +129,7 @@ def get_backend() -> Optional[LLMBackend]:
 # Tool-calling chat, for core/agent.py
 # ---------------------------------------------------------------------------
 
-DEFAULT_AGENT_MODEL = "gpt-oss:20b"
+DEFAULT_AGENT_MODEL = "qwen3.6"
 RETRY_TEMPERATURE = 0.4   # at 0 a model repeats the same broken call
 MAX_TURN_TOKENS = 3000    # thinking included; a turn cut off here is asked again without thinking
 
@@ -226,6 +226,11 @@ class Recorder:
                               encoding="utf-8")
 
 
+def _default_think(model: str) -> str:
+    """The setting each model family scored best with, or its own default."""
+    return "low" if model.startswith(("gpt-oss", "muse")) else "off" if model.startswith("qwen3.6") else ""
+
+
 def get_agent_backend():
     kind = os.environ.get("AGENT_BACKEND", "ollama").strip().lower()
     if kind == "off":
@@ -235,4 +240,4 @@ def get_agent_backend():
         return ReplayChat(Path(fx) if fx else None)
     model = os.environ.get("AGENT_MODEL", DEFAULT_AGENT_MODEL)
     return OllamaChat(model=model, host=os.environ.get("OLLAMA_HOST", DEFAULT_HOST),
-                      think=os.environ.get("AGENT_THINK", "low" if model.startswith("gpt-oss") else ""))
+                      think=os.environ.get("AGENT_THINK", _default_think(model)))

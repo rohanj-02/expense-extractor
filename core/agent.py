@@ -56,6 +56,8 @@ FIRST_LOOK_DAYS = 3       # a receipt this close, for the same amount, is shown 
 HABIT_DAYS = 180          # what similar amounts on the same account were for, this far either side
 HABIT_MIN = 5             # fewer similar amounts than this say nothing
 HABIT_MAX = 30            # only the closest in time count, because habits change
+HABIT_SHARE = 1 / 3       # a habit alone supports only its leading category, and only from this share
+GROUP_DAYS = 60           # a broad group not used itself for this long, while its members were, has been left behind
 CATEGORY_WORDS = 6        # typical words shown with each category
 CONTESTED_SHARE = 0.8     # a merchant is contested when its usual category covers less than this
 
@@ -188,18 +190,19 @@ class ToolBox:
         if not amount or not account:
             return None
         kind, near = self.row.get("type") or "expense", {}
-        for h in self.history:
-            gap = _days_apart(h.get("date_iso", ""), self.row.get("date_iso", ""))
-            if (h.get("account_uid") == account and h.get("type_name") == kind and gap is not None
+        gaps = [(_days_apart(h.get("date_iso", ""), self.row.get("date_iso", "")), h) for h in self.history]
+        in_use = {h.get("category") for gap, h in gaps if gap is not None and abs(gap) <= GROUP_DAYS}   # people drop categories
+        for gap, h in gaps:
+            if (h.get("account_uid") == account and h.get("category") in in_use and h.get("type_name") == kind and gap is not None
                     and abs(gap) <= HABIT_DAYS and amount / 2 <= float(h.get("amount") or 0) <= amount * 2):
-                near.setdefault(h.get("zuid") or id(h), (abs(gap), h["category"]))   # it can be in the history twice
+                near.setdefault(h.get("zuid") or id(h), (abs(gap), h["category"]))
         if len(near) < HABIT_MIN:
             return None
         near = sorted(near.values())[:HABIT_MAX]
         ways = Counter(c for _, c in near).most_common(5)
         text = f"{len(near)} payments of {amount / 2:,.0f} to {amount * 2:,.0f} on this account: " + ", ".join(
             f"{c} {n}" for c, n in ways)
-        return {"id": self._cite("A", "habit", "similar amounts", text, categories=[c for c, _ in ways]),
+        return {"id": self._cite("A", "habit", "similar amounts", text, ways=dict(ways), of=len(near)),
                 "payments": len(near), "were_for": dict(ways)}
 
 
@@ -476,6 +479,17 @@ class Agent:
         return "\n".join(f"- {c} [{'in ' + parent[c] + ', ' if parent.get(c) else ''}used {used[c]}x, last {last[c]}, "
                          f"such as: {typical(c)}]" for c in cats)
 
+    def _moved_on(self, group: str, members: list[str], day: str) -> Counter:
+        """People start with broad groups and later split them. If nothing was filed under the group itself
+        in the weeks before the row, but things were under its members: those members, with counts."""
+        recent: dict = {}                    # by id, because a purchase can be in the history twice
+        for h in self.history:
+            gap = _days_apart(day, h.get("date_iso", ""))
+            if h.get("category") and gap is not None and 0 <= gap <= GROUP_DAYS:
+                recent[h.get("zuid") or id(h)] = h["category"]
+        used = Counter(c for c in recent.values() if c in members)
+        return used if group not in recent.values() and sum(used.values()) >= HABIT_MIN else Counter()
+
     @staticmethod
     def _problem(args: dict, categories: dict, seen: dict) -> Optional[str]:
         """Why a suggestion is unacceptable, or None. This is code, not a request to the model.
@@ -496,8 +510,11 @@ class Agent:
         past = [seen[c] for c in cited if c.startswith("H")]
         if past and not any(p["category"] == cat for p in past):
             return f"none of the past expenses you cite was filed under {cat}"
-        if set(cited) <= {"A1", "T"} and "A1" in cited and cat not in seen["A1"]["categories"]:
-            return f"{cat} is not among the similar amounts you cite"
+        if set(cited) <= {"A1", "T"} and "A1" in cited:
+            n, of, most = seen["A1"]["ways"].get(cat, 0), seen["A1"]["of"], max(seen["A1"]["ways"].values())
+            if n < most or n < HABIT_SHARE * of:
+                return (f"only {n} of {of} similar amounts were {cat}, which proves nothing on its own. Cite T if the line "
+                        "itself says what was bought, find other evidence, or finish with no_suggestion")
         return None
 
     @staticmethod
@@ -571,9 +588,16 @@ class Agent:
                                                                       for i in args["evidence"] if i[0] in "HE")])
                         named = [c for c in children[args["category"]] if _tokens(c) and all(
                             any(_same_token(t, w) for w in _tokens(said)) for t in _tokens(c))]
+                        now = self._moved_on(args["category"], children[args["category"]], row.get("date_iso") or "")
                         if named:
                             problem = (f"{args['category']} is a broad group, and it contains {', '.join(named)}. If that is "
                                        "this purchase, suggest it instead. If it is not, repeat your suggestion")
+                            asked_child = True
+                        elif now:
+                            problem = (f"this person no longer files anything under {args['category']} itself. In the "
+                                       f"{GROUP_DAYS} days before this line they used "
+                                       f"{', '.join(f'{c} {n}x' for c, n in now.most_common())}. Suggest the one of these that "
+                                       "fits best, or repeat your suggestion if none can")
                             asked_child = True
                     if problem is None:
                         cited = list(dict.fromkeys(args["evidence"]))

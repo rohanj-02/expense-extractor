@@ -15,7 +15,7 @@ Two row sets:
               and the memories are rebuilt without them, in a temporary workspace. Choose the
               model and the prompt here, never on the holdout.
 
-    python eval/run_agent_eval.py --dev --model gpt-oss:20b,qwen3:8b
+    python eval/run_agent_eval.py --dev --model qwen3.6,gpt-oss:20b
     python eval/run_agent_eval.py
 """
 from __future__ import annotations
