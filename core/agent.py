@@ -318,7 +318,8 @@ class ToolBox:
         for *_, e, gap, body, named in hits[:MAX_HITS]:
             rid = self._cite("E", e.get("message_id") or str(id(e)), "email",
                              f'{e.get("date_iso")} · {e.get("from_addr")} · {e.get("subject")}',
-                             alert=bool(e.get("_is_bank_alert")), names_payee=named)
+                             alert=bool(e.get("_is_bank_alert")), names_payee=named,
+                             snippet=self._snippet(body, toks, amt))
             out.append({"id": rid, "date": e.get("date_iso"), "days_from_transaction": gap,
                         "from": e.get("from_addr"), "subject": e.get("subject"), "names_the_payee": named,
                         "amounts": (e.get("amounts") or [])[:6], "text": self._snippet(body, toks, amt)})
@@ -755,8 +756,8 @@ class Agent:
                                    category_uid=cats[args["category"]],
                                    confidence=conf,
                                    reason=str(args.get("reason") or "")[:300],
-                                   evidence=[{"id": i, "kind": box.seen[i]["kind"], "text": box.seen[i]["text"]}
-                                             for i in cited])
+                                   evidence=[{k: v for k, v in {"id": i, **box.seen[i]}.items()
+                                              if k in ("id", "kind", "text", "snippet")} for i in cited])
                         done = True
                         break
                     result = {"error": problem}

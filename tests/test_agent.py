@@ -257,23 +257,17 @@ def test_investigated_rows_are_not_asked_again_unless_the_model_failed(tmp_path)
 
 # --- the sign-off UI -------------------------------------------------------
 
-def test_review_page_shows_the_suggestion_escaped_and_does_not_apply_it(tmp_path):
-    import web.signoff_app as S
-    S._STATE["categories"] = [{"uid": "U-MOV", "name": "Movies", "parent": "Entertainment"}]
-    (tmp_path / "report.json").write_text(json.dumps({"file": "june.pdf", "account": "Demo Card"}))
-    base = {**ROW, "account": "Demo Card", "confidence": 0.0, "rationale": "no_match"}
-    found = {**base, "agent": {
-        "status": "suggested", "category": "Movies", "category_uid": "U-MOV", "confidence": "medium",
-        "reason": "Same amount <script>alert(1)</script>", "model": "scripted", "seconds": 1.0,
-        "evidence": [{"id": "E1", "kind": "email", "text": "2026-06-18 · <img src=x> · Group booking"}],
-        "steps": [{"tool": "search_emails", "args": {"amount": 1500}, "matches": 1}]}}
-    (tmp_path / "staged.jsonl").write_text(json.dumps(found) + "\n" + json.dumps({**base, "zuid": "Z2"}) + "\n")
-    out = S._render_review(tmp_path)
-    assert "Agent suggests <b>Movies</b>" in out and 'data-uid="U-MOV"' in out and "emails: 1500 → 1 found" in out
-    assert "<script>alert(1)" not in out and "<img src=x>" not in out
-    assert out.count('<option value="" selected>') == 2 and "2 unknown" in out     # both rows still need a person
-    assert "Investigate uncertain (1)" in out                                      # only the one not looked at yet
-    assert "1 suggested by agent" in out
+def test_the_screen_shows_the_suggestion_without_applying_it(tmp_path):
+    from web.signoff_app import _load_staged
+    from web.spotlight import payment
+    box = [call("search_emails", amount=1500), call("suggest_category", category="Movies", confidence="high", reason="r", evidence=["E1"])]
+    (tmp_path / "staged.jsonl").write_text(json.dumps(ROW) + "\n")
+    run_agent(tmp_path, backend=Script(*box), history=HISTORY, signals=EMAILS)
+    row = _load_staged(tmp_path)[0]
+    p = payment(row, "june")
+    assert p["category"]["name"] == "Movies" and (p["state"], p["decision"]) == ("ask", "pending")
+    assert row["final_category_uid"] is None                                # the suggestion changed nothing
+    assert "1,500.00" in "".join(text for text, _ in p["mail"]["body"])     # the cited email can be read on screen
 
 
 # --- backends --------------------------------------------------------------

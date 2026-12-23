@@ -4,7 +4,7 @@ from __future__ import annotations
 from core.agent import Agent
 from core.decide import choose
 from tests.test_agent import EMAILS, HISTORY, ROW, Script, call
-from web.signoff_app import _render_agent
+from web.spotlight import payment
 
 
 class Odds:
@@ -48,6 +48,6 @@ def test_it_offers_a_marked_guess_only_when_the_agent_has_nothing():
 def test_it_never_overrules_the_agent_but_a_sure_disagreement_lowers_the_confidence():
     movies = call("suggest_category", category="Movies", confidence="high", reason="r", evidence=["E1"])
     res = _with(Odds(Cab=0.97), movies)
-    assert (res["category"], res["confidence"]) == ("Movies", "low") and "Second model: Cab, 97% sure" in _render_agent({"agent": res})
+    assert (res["category"], res["confidence"]) == ("Movies", "low") and ["A second model", "Cab, 97% sure"] in payment({**ROW, "agent": res}, "june")["looked"]
     res = _with(Odds(Movies=0.97), movies)
-    assert res["confidence"] == "high" and "Second model: the same" in _render_agent({"agent": res})
+    assert res["confidence"] == "high" and ["A second model", "Agrees, 97% sure"] in payment({**ROW, "agent": res}, "june")["looked"]

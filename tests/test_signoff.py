@@ -5,7 +5,8 @@ Covers the upload→parse→reveal→review path:
   - multipart file extraction (stdlib parser)
   - parse_single_statement on a real sample PDF
   - stage_statement_file reveals every txn with its statement line + category + flags
-  - the review page renders (statement line, category picker, enriched email)
+  - the pages: which statements they show, and what a save, a note or a commit may change
+    (what the screen says about one payment is in test_spotlight.py)
 """
 
 from __future__ import annotations
@@ -62,142 +63,160 @@ def test_parse_single_statement_encrypted_savings_pdf():
     assert len(txs) == 7
 
 
-def test_render_review_shows_line_category_and_email(tmp_path):
-    import web.signoff_app as S
-    S._STATE["categories"] = [{"uid": "C1", "name": "Streaming", "parent": "Bills"}]
-    (tmp_path / "report.json").write_text(json.dumps({"file": "april.pdf", "account": "Test Card"}))
-    staged = [{
-        "zuid": "Z1", "date_iso": "2025-01-02", "amount": 499.0, "type": "expense",
-        "account": "Test Card", "descriptor": "CARD STREAMFLIX OLDTOWN 8801", "predicted_category": "Streaming",
-        "final_category_uid": "C1", "tier": "rules", "tier_abc": "A", "confidence": 0.95,
-        "rationale": "rule", "decision": "pending", "needs_review": False, "already_in_mm": False,
-        "email_matched": True, "email_from": "billing@streamflix.example", "email_subject": "Your receipt",
-        "email_snippet": "Thanks for being a member", "email_date": "2025-01-02", "email_days_apart": 0,
-    }]
-    (tmp_path / "staged.jsonl").write_text("\n".join(json.dumps(r) for r in staged), encoding="utf-8")
-    out = S._render_review(tmp_path)
-    assert "CARD STREAMFLIX OLDTOWN 8801" in out             # the statement line
-    assert "catsel" in out                  # an editable category picker
-    assert "streamflix.example" in out.lower()     # the enriched email sender
-    assert "Your receipt" in out            # the enriched email subject
+def _run(root: Path, name: str, rows: list[dict], account: str = "Demo Card", decisions: dict | None = None) -> Path:
+    base = {"date_iso": "2026-06-11", "amount": 499.0, "type": "expense", "account": account, "descriptor": "POS X",
+            "final_category_uid": "C1", "final_category": "Streaming", "tier": "rules", "tier_abc": "B",
+            "rationale": "rule:tv", "decision": "pending", "needs_review": False, "already_in_mm": False}
+    d = root / name
+    d.mkdir()
+    (d / "report.json").write_text(json.dumps({"file": f"{name}.pdf", "account": account}))
+    (d / "staged.jsonl").write_text("".join(json.dumps({**base, **r}) + "\n" for r in rows), encoding="utf-8")
+    if decisions:
+        (d / "decisions.json").write_text(json.dumps(decisions), encoding="utf-8")
+    return d
 
 
-def test_render_review_unknown_gets_blank_picker(tmp_path):
-    import web.signoff_app as S
-    S._STATE["categories"] = [{"uid": "C1", "name": "Groceries", "parent": ""}]
-    (tmp_path / "report.json").write_text(json.dumps({"file": "x.pdf", "account": "Demo Savings"}))
-    staged = [{
-        "zuid": "U1", "date_iso": "2025-03-01", "amount": 70.0, "type": "expense", "account": "Demo Savings",
-        "descriptor": "UPIOUT/1/9000000000-2@axl/Sent", "predicted_category": "Uncategorized",
-        "final_category_uid": None, "tier": "uncategorized", "tier_abc": "C", "confidence": 0.0,
-        "rationale": "no match", "decision": "pending", "needs_review": True, "already_in_mm": False,
-        "email_matched": False,
-    }]
-    (tmp_path / "staged.jsonl").write_text("\n".join(json.dumps(r) for r in staged), encoding="utf-8")
-    out = S._render_review(tmp_path)
-    assert "unknown — tag me" in out
-    assert 'value="" selected' in out       # blank picker default for the unknown
+def _data(page: str) -> dict:
+    return json.loads(page.split('id="data">')[1].split("</script>")[0])
 
 
-def test_render_review_shows_feedback_flags(tmp_path):
-    """Each row should render clickable feedback flag chips."""
-    import web.signoff_app as S
-    S._STATE["categories"] = [{"uid": "C1", "name": "Food", "parent": ""}]
-    (tmp_path / "report.json").write_text(json.dumps({"file": "may.pdf", "account": "Demo Card"}))
-    staged = [{
-        "zuid": "F1", "date_iso": "2025-05-10", "amount": 150.0, "type": "expense", "account": "Demo Card",
-        "descriptor": "UPI QUICKBITE NORTHGATE 5521", "predicted_category": "Food",
-        "final_category_uid": "C1", "tier": "rules", "tier_abc": "A", "confidence": 0.99,
-        "rationale": "rule", "decision": "pending", "needs_review": False, "already_in_mm": False,
-        "email_matched": False,
-    }]
-    (tmp_path / "staged.jsonl").write_text("\n".join(json.dumps(r) for r in staged), encoding="utf-8")
-    out = S._render_review(tmp_path)
-    # Flag chips are present
-    assert 'data-flag="wrong_category"' in out
-    assert 'data-flag="wrong_email"' in out
-    assert 'data-flag="add_rule"' in out
-    assert 'data-flag="add_alias"' in out
-    assert 'toggleFlag' in out               # JS handler wired
-    assert 'placeholder="Note' in out        # free-text note box
-
-
-def test_feedback_flags_restored_from_decisions(tmp_path):
-    """Saved flags should render as pre-selected (class='on') on reload."""
-    import web.signoff_app as S
-    S._STATE["categories"] = [{"uid": "C1", "name": "Food", "parent": ""}]
-    (tmp_path / "report.json").write_text(json.dumps({"file": "may.pdf", "account": "Demo Card"}))
-    staged = [{
-        "zuid": "F2", "date_iso": "2025-05-11", "amount": 200.0, "type": "expense", "account": "Demo Card",
-        "descriptor": "ZOMATO", "predicted_category": "Food",
-        "final_category_uid": "C1", "tier": "rules", "tier_abc": "A", "confidence": 0.95,
-        "rationale": "rule", "decision": "pending", "needs_review": False, "already_in_mm": False,
-        "email_matched": False,
-    }]
-    decisions = {"F2": {
-        "decision": "approved", "category_uid": "C1", "category": "Food",
-        "feedback_flags": ["wrong_email", "add_alias"],
-        "comment": "this email was for a different order",
-    }}
-    (tmp_path / "staged.jsonl").write_text(json.dumps(staged[0]), encoding="utf-8")
-    (tmp_path / "decisions.json").write_text(json.dumps(decisions), encoding="utf-8")
-    out = S._render_review(tmp_path)
-    # The two flagged items should have class "on", the rest should not
-    assert 'data-flag="wrong_email"' in out
-    # Check the saved flags come back as pre-selected
-    assert 'flag on" data-flag="wrong_email"' in out
-    assert 'flag on" data-flag="add_alias"' in out
-    # Un-flagged items should NOT have 'on'
-    assert 'flag on" data-flag="wrong_category"' not in out
-    # Free-text note should be restored
-    assert "this email was for a different order" in out
-
-
-def test_two_statements_open_at_once_save_and_commit_to_their_own_run(tmp_path, monkeypatch):
-    """Each page names its run: opening a second statement must not redirect the first one's Save or Commit."""
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    """The real server on a free port, over an empty runs folder."""
     import threading
     import urllib.request
     from http.server import ThreadingHTTPServer
 
-    import core.agent
-    import core.commit
     import web.signoff_app as S
     monkeypatch.setattr(S, "RUNS_DIR", tmp_path)
-    monkeypatch.setitem(S._STATE, "categories", [{"uid": "C1", "name": "Food", "parent": ""}])
+    monkeypatch.setitem(S._STATE, "categories", [{"uid": "C1", "name": "Streaming", "parent": "Fun"},
+                                                 {"uid": "C2", "name": "Gifts", "parent": ""}])
+    server = ThreadingHTTPServer(("127.0.0.1", 0), S.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    class App:
+        runs, module = tmp_path, S
+
+        def get(self, path):
+            return urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}{path}", timeout=5).read().decode()
+
+        def head(self, path):
+            return urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}{path}", timeout=5).headers
+
+        def post(self, path, body):
+            url = f"http://127.0.0.1:{server.server_port}{path}"
+            return json.loads(urllib.request.urlopen(url, json.dumps(body).encode(), timeout=5).read())
+
+        def saved(self, run):
+            f = tmp_path / run / "decisions.json"
+            return json.loads(f.read_text()) if f.exists() else None
+    yield App()
+    server.shutdown()
+    server.server_close()
+
+
+def test_home_gathers_every_open_statement_of_the_newest_month(app):
+    _run(app.runs, "card", [{"zuid": "A"}, {"zuid": "B", "date_iso": "2026-06-02"}])
+    _run(app.runs, "savings", [{"zuid": "S", "date_iso": "2026-06-05"}], account="Demo Savings")
+    _run(app.runs, "old", [{"zuid": "O", "date_iso": "2026-05-05"}])
+    page = _data(app.get("/"))
+    assert page["title"] == "June statements"
+    assert [p["id"] for p in page["payments"]] == ["B", "S", "A"]          # oldest first, whatever the statement
+    assert {p["id"]: p["run"] for p in page["payments"]} == {"A": "card", "B": "card", "S": "savings"}
+    assert [c["name"] for c in page["categories"]] == ["Streaming", "Gifts"]
+    assert [p["id"] for p in _data(app.get("/run/old"))["payments"]] == ["O"]
+
+
+def test_home_moves_on_once_a_month_is_signed_off(app):
+    yes = {"decision": "approved", "category_uid": "C1"}
+    june = _run(app.runs, "june", [{"zuid": "A"}, {"zuid": "L", "already_in_mm": True}], decisions={"A": yes})
+    _run(app.runs, "may", [{"zuid": "O", "date_iso": "2026-05-05"}])
+    assert _data(app.get("/"))["title"] == "June statements"               # decided, but not signed off yet
+    (june / "mm_import_x.csv").write_text("")
+    assert _data(app.get("/"))["title"] == "May statements"
+    assert "Signed off" in app.get("/statements")
+
+
+def test_a_statement_added_twice_is_shown_once(app):
+    import os
+    old, new = _run(app.runs, "old", [{"zuid": "A"}, {"zuid": "B"}]), _run(app.runs, "again", [{"zuid": "A"}, {"zuid": "B"}, {"zuid": "C"}])
+    os.utime(old, (1, 1))
+    assert [(p["id"], p["run"]) for p in _data(app.get("/"))["payments"]] == [("A", "again"), ("B", "again"), ("C", "again")]
+    yes = {"decision": "approved", "category_uid": "C1"}
+    app.post("/save", {"run": "again", "decisions": {"A": yes, "B": yes, "C": yes}})
+    (new / "mm_import_x.csv").write_text("")
+    assert "Every statement is signed off" in app.get("/")                 # the first copy does not come back
+
+
+def test_opening_pages_decides_nothing(app):
+    _run(app.runs, "card", [{"zuid": "A"}])
+    for path in ("/", "/run/card", "/statements"):
+        app.get(path)
+    assert app.saved("card") is None
+
+
+def test_with_nothing_to_review_home_asks_for_a_statement(app):
+    assert "Add a statement" in app.get("/") and 'action="/upload"' in app.get("/")
+
+
+def test_saving_one_payment_keeps_the_others(app):
+    """Two tabs can show the same statement, so a save adds to the file and never replaces it."""
+    _run(app.runs, "card", [{"zuid": "A"}, {"zuid": "B"}])
+    yes = {"decision": "approved", "category_uid": "C1", "category": "Streaming"}
+    assert app.post("/save", {"run": "card", "decisions": {"A": yes}}) == {"saved": 1}
+    app.post("/save", {"run": "card", "decisions": {"B": {**yes, "decision": "rejected"}}})
+    assert {k: v["decision"] for k, v in app.saved("card").items()} == {"A": "approved", "B": "rejected"}
+    app.post("/save", {"run": "card", "decisions": {"A": {"decision": "pending"}}})        # undo
+    assert list(app.saved("card")) == ["B"]
+
+
+def test_a_note_on_an_undecided_payment_is_kept_but_never_committed(app):
+    from core.commit import _load_decisions
+    run = _run(app.runs, "card", [{"zuid": "A"}])
+    app.post("/save", {"run": "card", "decisions": {"A": {"decision": "pending", "comment": "ask Sam", "feedback_flags": ["add_rule"]}}})
+    p = _data(app.get("/run/card"))["payments"][0]
+    assert (p["note"], p["flags"], p["decision"]) == ("ask Sam", ["add_rule"], "pending")
+    assert [d["decision"] for d in _load_decisions(run).values()] == ["pending"]
+
+
+def test_a_save_ignores_payments_that_are_not_on_the_statement_and_odd_values(app):
+    _run(app.runs, "card", [{"zuid": "A"}])
+    app.post("/save", {"run": "card", "decisions": {"ZZ": {"decision": "approved"}, "A": {"decision": "yes please"}}})
+    assert not app.saved("card")
+
+
+def test_only_the_apps_own_files_are_served(app):
+    import urllib.error
+    assert app.head("/static/anek-latin.woff2")["Content-Type"] == "font/woff2"
+    assert app.head("/static/spotlight.css")["Content-Type"].startswith("text/css")
+    for path in ("/static/../signoff_app.py", "/static/%2e%2e/signoff_app.py", "/static/nope.js"):
+        with pytest.raises(urllib.error.HTTPError):
+            app.get(path)
+
+
+def test_results_page_only_when_there_is_a_demo(app):
+    _run(app.runs, "card", [{"zuid": "A"}])
+    assert not _data(app.get("/"))["demo"]
+    assert "Synthetic" not in app.get("/statements")
+
+
+def test_two_statements_open_at_once_save_and_commit_to_their_own_run(app, monkeypatch):
+    """Each payment names its statement: a second open one must not receive the first one's Save or Commit."""
+    import core.agent
+    import core.commit
     used = []
     monkeypatch.setattr(core.commit, "run_commit", lambda d: used.append(("commit", d.name)) or {"db_inserted": 1})
     monkeypatch.setattr(core.agent, "run_agent", lambda d: used.append(("agent", d.name)) or {"status": "ok"})
     for run in ("card", "savings"):
-        (tmp_path / run).mkdir()
-        (tmp_path / run / "report.json").write_text(json.dumps({"file": f"{run}.pdf", "account": f"My {run}"}))
-        (tmp_path / run / "staged.jsonl").write_text(json.dumps({
-            "zuid": f"Z-{run}", "date_iso": "2025-05-11", "amount": 200.0, "type": "expense",
-            "descriptor": run.upper(), "final_category_uid": "C1", "tier": "rules", "tier_abc": "A"}))
-    server = ThreadingHTTPServer(("127.0.0.1", 0), S.Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_port}"
-
-    def get(path):
-        return urllib.request.urlopen(base + path, timeout=5).read().decode()
-
-    def post(path, body):
-        return json.loads(urllib.request.urlopen(base + path, json.dumps(body).encode(), timeout=5).read())
-
-    try:
-        card = get("/run/card")
-        savings = get("/run/savings")                        # the second tab, opened last
-        assert "<h1>My card</h1>" in card and 'const RUN="card";' in card
-        assert "<h1>My savings</h1>" in savings and 'const RUN="savings";' in savings
-        body = {"run": "card", "decisions": {"Z-card": {"decision": "approved", "category_uid": "C1"}}}
-        assert post("/save", body) == {"saved": 1}
-        post("/commit", body)
-        post("/agent", body)
-        assert used == [("commit", "card"), ("agent", "card")]
-        assert list(json.loads((tmp_path / "card" / "decisions.json").read_text())) == ["Z-card"]
-        assert not (tmp_path / "savings" / "decisions.json").exists()
-        for bad in ({"decisions": {}}, {"run": "gone", "decisions": {}}, {"run": "..", "decisions": {}}):
-            assert "error" in post("/save", bad) and "error" in post("/commit", bad)
-        assert len(used) == 2                                # a request that names no known run does nothing
-    finally:
-        server.shutdown()
-        server.server_close()
+        _run(app.runs, run, [{"zuid": f"Z-{run}"}], account=f"My {run}")
+    app.get("/run/card")
+    app.get("/run/savings")                                  # the second tab, opened last
+    body = {"run": "card", "decisions": {"Z-card": {"decision": "approved", "category_uid": "C1"}}}
+    assert app.post("/save", body) == {"saved": 1}
+    app.post("/commit", body)
+    app.post("/agent", body)
+    assert used == [("commit", "card"), ("agent", "card")]
+    assert list(app.saved("card")) == ["Z-card"] and app.saved("savings") is None
+    for bad in ({"decisions": {}}, {"run": "gone", "decisions": {}}, {"run": "..", "decisions": {}}):
+        assert "error" in app.post("/save", bad) and "error" in app.post("/commit", bad)
+    assert len(used) == 2                                    # a request that names no known run does nothing

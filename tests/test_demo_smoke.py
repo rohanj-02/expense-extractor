@@ -92,10 +92,16 @@ def test_commit_after_signoff_writes_a_copy(demo):
 def test_signoff_ui_pages_render(demo):
     wd, _ = demo
     code = ("import json, web.signoff_app as S; S._STATE['categories'] = S._load_categories(); "
-            "home = S._render_home(); "
-            "print(json.dumps({'home': home, 'review': S._render_review(S._find_run('demo_savings_2026-06'))}))")
+            "print(json.dumps({'home': S._render_home(), 'results': S._render_results(), 'statements': S._render_statements()}))")
     pages = json.loads(_sh(wd, "-c", code).strip().splitlines()[-1])
-    assert "demo_card_2026-06" in pages["home"] and "demo_savings_2026-06" in pages["home"]
-    assert "Upload a statement" in pages["home"]
-    assert "uncertain rows with an agent suggestion" in pages["home"]
-    assert "AUTOPAY CARD XX0000 BILL" in pages["review"] and "transfer" in pages["review"]
+    june = json.loads(pages["home"].split('id="data">')[1].split("</script>")[0])
+    assert june["title"] == "June statements" and june["demo"] and len(june["payments"]) == 25
+    asks = [p for p in june["payments"] if p["state"] == "ask"]
+    assert {"".join(p["line"]) for p in asks} == {"UPI PAYEE 1187 TRANSFER", "UPI PAYEE 2234 SPLIT DINNER",
+                                                  "POS NOODLE NEST 42", "POS MYSTERY STORE 9"}
+    star = next(p for p in asks if "1187" in "".join(p["line"]))
+    assert star["category"]["name"] == "Movies" and star["mail"]["from"] == "CineMax Plaza"
+    assert [t for t, marked in star["mail"]["body"] if marked] == ["₹1,500.00", "PAYEE 1187"]
+    assert ">22<" in pages["results"] and ">95<" in pages["results"] and "Synthetic demo data" in pages["results"]
+    assert "uncertain payments the agent suggested a category for" in pages["results"]
+    assert "Demo Savings" in pages["statements"] and "Add a statement" in pages["statements"]
