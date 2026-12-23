@@ -61,9 +61,11 @@ demo-record:
 # Synthetic agent benchmark (demo/benchmark/): invented data, not real-world accuracy.
 benchmark:
 	$(PY) -m demo.benchmark --score
+	$(PY) -m demo.benchmark --score --first
 
 benchmark-live:
 	$(PY) -m demo.benchmark --score --live
+	$(PY) -m demo.benchmark --score --live --first
 
 test:
 	EXPENSE_FIXTURE_MODE=1 $(PY) -m pytest tests/ -q

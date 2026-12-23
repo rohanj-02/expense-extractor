@@ -140,9 +140,11 @@ def run_demo(workdir: Path) -> dict:
                                                  "match_precision", "match_recall", "match_f1",
                                                  "evaluated")},
     }
-    from demo.benchmark import REPLAY, score
+    from demo.benchmark import REPLAY, REPLAY_FIRST, score
     if REPLAY.exists():                     # absent only before its first recording
         summary["agent_benchmark"] = score()    # separate synthetic train/test sets; see demo/benchmark.py
+    if REPLAY_FIRST.exists():
+        summary["agent_first_benchmark"] = score(first=True)
     (workdir / "data" / "runs" / "demo_summary.json").write_text(json.dumps(summary, indent=2))
     return summary
 

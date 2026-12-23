@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from demo.benchmark import DATA, build, score
+from demo.benchmark import DATA, KEYWORD_RULES, build, score
 
 
 def _rows(name):
@@ -41,3 +41,10 @@ def test_recorded_score_reproduces_and_says_it_is_synthetic():
     assert s["synthetic"] is True and s["rows"] == 100
     assert s["accuracy_after"] > s["accuracy_before"]
     assert s["by_kind"]["no evidence"]["right_after"] == 0 and s["errors"] == 0
+
+
+def test_agent_first_starts_from_a_few_keyword_rules():
+    assert set(KEYWORD_RULES) <= {r["category"] for r in _rows("train")}
+    first, full = score(first=True), score()
+    assert first["accuracy_before"] < full["accuracy_before"] < first["accuracy_after"]
+    assert first["synthetic"] is True and first["errors"] == 0

@@ -20,6 +20,7 @@ Real-data scores are reported separately, in the README.
     python -m demo.benchmark                 # rewrite the three files (same bytes every time)
     python -m demo.benchmark --score         # score with the recorded model turns
     python -m demo.benchmark --score --live  # score with the local model, and record its turns
+    ... --first                              # agent-first: only KEYWORD_RULES run before the agent
 
 Scoring runs eval/run_agent_eval.py, the same code that scores real data, in a throwaway folder.
 """
@@ -41,6 +42,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 DATA = REPO / "demo" / "benchmark"
 REPLAY = DATA / "agent_replay.json"
+REPLAY_FIRST = DATA / "agent_first_replay.json"
+# What a person might write on day one: words for a kind of shop, no merchant names. For --first.
+KEYWORD_RULES = {"Eating out": "cafe|restaurant|diner", "Supermarket": "mart|supermarket|grocery", "Metro": "metro",
+                 "Fuel": "fuels?|petrol", "Pharmacy": "pharmacy|chemist", "Movies": "cinemas?|theatre", "Rent": "rent",
+                 "Electricity": "electricity|power", "Hotels": "hotel|resort", "Trains": "rail|railway"}
 SEED, YEAR = 11, 2026
 
 # parent -> leaf -> [(merchant on the statement line, typical amount)]. All invented.
@@ -217,9 +223,11 @@ def _read(name: str) -> list[dict]:
     return [json.loads(x) for x in (DATA / f"{name}.jsonl").read_text(encoding="utf-8").splitlines()]
 
 
-def score(live: bool = False) -> dict:
-    """Score the test set with and without the agent. Returns the summary shown in the demo."""
+def score(live: bool = False, first: bool = False) -> dict:
+    """Score the test set with and without the agent. Returns the summary shown in the demo.
+    `first`: "without" is then KEYWORD_RULES alone, and the agent does everything they do not place."""
     from eval.run_agent_eval import summarize
+    replay = REPLAY_FIRST if first else REPLAY
     with tempfile.TemporaryDirectory(prefix="agent-benchmark-") as tmp:
         ws = Path(tmp)
         for d in ("core", "connectors"):
@@ -232,19 +240,23 @@ def score(live: bool = False) -> dict:
         shutil.copy2(DATA / "test.jsonl", ws / "eval" / "statement_holdout.jsonl")
         for i, m in enumerate(_read("emails")):
             (ws / "data" / "raw" / "emails" / f"{i:03d}.json").write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
+        if first:
+            rules = [{"id": leaf, "regex": rf"\b({words})\b", "category": leaf, "category_uid": _uid(f"category/{leaf}")}
+                     for leaf, words in KEYWORD_RULES.items()]
+            (ws / "config" / "rules.yaml").write_text(json.dumps({"version": 1, "rules": rules}), encoding="utf-8")   # JSON is YAML
         env = {**os.environ, "PYTHONPATH": str(ws), "EXPENSE_FIXTURE_MODE": "1", "AGENT_BACKEND": "ollama" if live else "replay",
-               "AGENT_REPLAY": str(REPLAY)}
+               "AGENT_REPLAY": str(replay), "CATEGORIZER": "rules" if first else "full"}
         def sh(*args: str) -> None:
             res = subprocess.run([sys.executable, *args], cwd=ws, env=env, capture_output=True, text=True)
             if res.returncode:
                 raise RuntimeError(f"{' '.join(args)} failed:\n{res.stdout[-1500:]}\n{res.stderr[-1500:]}")
         sh("-m", "core.memory")
         sh("-m", "core.merchant_memory")
-        sh("eval/run_agent_eval.py", "--raw", "out.json", *(["--record", str(REPLAY)] if live else []))
+        sh("eval/run_agent_eval.py", "--raw", "out.json", *(["--record", str(replay)] if live else []))
         results = json.loads((ws / "out.json").read_text(encoding="utf-8"))
     kinds = {r["zuid"]: r["kind"] for r in _read("test")}
     out = {"synthetic": True, "train_rows": len(_read("train")),
-           **summarize(results, json.loads(REPLAY.read_text(encoding="utf-8"))["model"])}
+           **summarize(results, json.loads(replay.read_text(encoding="utf-8"))["model"])}
     out["by_kind"] = {k: {"rows": n, "right_before": sum(r["before"] == r["truth"] for r in results if kinds[r["zuid"]] == k),
                           "right_after": sum(r["after"] == r["truth"] for r in results if kinds[r["zuid"]] == k)}
                       for k, n in Counter(kinds.values()).most_common()}
@@ -255,8 +267,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="The synthetic agent benchmark")
     ap.add_argument("--score", action="store_true", help="score it instead of writing it")
     ap.add_argument("--live", action="store_true", help="with --score: use the local model and record its turns")
+    ap.add_argument("--first", action="store_true", help="with --score: agent-first, after a few keyword rules")
     args = ap.parse_args()
-    print(json.dumps(score(args.live) if args.score else write(), indent=2))
+    print(json.dumps(score(args.live, args.first) if args.score else write(), indent=2))
 
 
 if __name__ == "__main__":

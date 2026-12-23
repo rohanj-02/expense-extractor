@@ -184,7 +184,7 @@ def _render_summary() -> str:
     cells = "".join(f'<div class="kpi"><div class="kv">{html.escape(v)}</div>'
                     f'<div class="kl">{html.escape(l)}</div><div class="ks">{html.escape(sub)}</div></div>'
                     for v, l, sub in tiles)
-    bench = _render_benchmark(s["agent_benchmark"]) if s.get("agent_benchmark") else ""
+    bench = _render_benchmark(s["agent_benchmark"], s.get("agent_first_benchmark")) if s.get("agent_benchmark") else ""
     return ('<section class="card"><h2>Demo run: synthetic data</h2>'
             f'<p class="sub">Two mock statements and {s.get("emails", "some")} emails went through the real pipeline. '
             'Open a statement below to review it row by row.</p>'
@@ -241,8 +241,9 @@ def _render_email_cell(r: dict) -> str:
             f'<div class="edate">{edate}</div></div>')
 
 
-def _render_benchmark(b: dict) -> str:
-    """The agent benchmark (demo/benchmark.py). Always labelled as synthetic: it is not a real-world score."""
+def _render_benchmark(b: dict, first: dict | None = None) -> str:
+    """The agent benchmark (demo/benchmark.py). Always labelled as synthetic: it is not a real-world score.
+    `first`: the same test set when only a few keyword rules run before the agent."""
     def bar(label: str, share: float, right: int, cls: str) -> str:
         return (f'<div class="bar"><span class="bl">{label}</span><span class="track"><span class="fill {cls}" '
                 f'style="width:{share * 100:.0f}%"></span></span><b>{_pct(share)}</b>'
@@ -258,8 +259,10 @@ def _render_benchmark(b: dict) -> str:
             f'<p class="sub">Test accuracy on {b["rows"]} invented June expenses, after learning from {b["train_rows"]} invented '
             'ones from January to May. The data was written to show what the agent can do, so this is '
             '<b>not a real-world score</b>; the README reports real-data results separately.</p>'
-            + bar("Categorizer alone", b["accuracy_before"], b["correct_before"], "off")
-            + bar("With the agent's suggestions", b["accuracy_after"], b["correct_after"], "on") +
+            + (bar("Keyword rules alone", first["accuracy_before"], first["correct_before"], "off")
+               + bar("Keyword rules, then agent", first["accuracy_after"], first["correct_after"], "on") if first else "")
+            + bar("Categorizer alone" + (" (learns, no LLM)" if first else ""), b["accuracy_before"], b["correct_before"], "off")
+            + bar("Categorizer, then agent" if first else "With the agent's suggestions", b["accuracy_after"], b["correct_after"], "on") +
             '<table class="runs bench"><thead><tr><th>Kind of test row</th><th class="amt">rows</th>'
             f'<th class="amt">right alone</th><th class="amt">right with agent</th></tr></thead><tbody>{rows}</tbody></table>'
             f'<p class="sub">Model: {html.escape(str(b.get("model")))}, replayed from a recording; its searches run for real. '
@@ -439,7 +442,7 @@ _STYLE = """
  .kl{font-size:12px;font-weight:600;margin-top:2px}.ks{font-size:11px;color:#57606a;margin-top:3px}
  table.runs td,table.runs th{position:static}
  .synth{background:#fff1c2;color:#7a5c00;border-radius:11px;padding:2px 9px;font-size:12px;font-weight:600;margin-left:6px}
- .bar{display:flex;align-items:center;gap:10px;margin:10px 0}.bl{width:200px;font-size:13px}
+ .bar{display:flex;align-items:center;gap:10px;margin:10px 0}.bl{width:230px;font-size:13px}
  .bar b{width:48px;text-align:right;font-variant-numeric:tabular-nums}.bar .sub{width:80px}
  .track{flex:1;height:14px;background:#eaeef2;border-radius:7px;overflow:hidden}
  .fill{display:block;height:100%}.fill.off{background:#8c959f}.fill.on{background:#8250df}
