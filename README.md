@@ -227,6 +227,32 @@ files every row itself, with no rules in front of it. The categorizer is retrain
 - **Free-text lessons made it worse.** When the learner could also write advice from the agent's mistakes, accuracy fell
   to 71% (115 of 161), because advice drawn from one odd row misfiled later ones. It is off by default.
 
+**Patterns, cleaning and a second opinion.** Three later additions. The folds and the holdout
+start from the keyword rules; month by month the agent files every row itself.
+
+| Version | Month by month, 161 | Without UPI payments, 121 | Folds, 189 | Without UPI payments, 145 | Holdout, 44 |
+|---|---|---|---|---|---|
+| Agent as described above, two runs | 77%, 76% (124, 123) | 80%, 80% (97, 97) | 84%, 84% (159, 159) | 88%, 89% (127, 129) | 77% (34) |
+| + nearly identical payments, repeated amounts, cleaned history | 75% (121) | 79% (95) | 86% (162) | 88% (128) | 77% (34) |
+| + a rulebook of recurring patterns | 78% (125) | 83% (100) | not run | not run | 77% (34) |
+
+**These differences are too small to count as progress.** They go in both directions, and the holdout did not move. Runs of
+one version repeat almost exactly, so two equal scores are not two pieces of evidence. The holdout was scored once more for
+this table.
+
+- **Recurring patterns only.** The learner now needs at least four payments on three different days for a rule, and may use
+  a set of amounts and working days. From the data before July it found a canteen that charges one of six set prices from
+  Monday to Friday. Suggestions that cite a rule were right 56 times out of 60. But none of the rows that improved cites
+  one: the agent already finds these patterns by searching.
+- **Cleaning found little to clean.** Fewer than 10 of about 1,850 past rows contradict their neighbours. The noise is in
+  the labels being predicted: 35 of the 189 fold rows belong to payees that were filed in different ways.
+- **A decision model is weaker alone, but knows when it is right.** `tev1:4b` reads the first look once and gives each
+  category a probability. Alone it gets 77% (146 of 189) of the fold rows and 65% (104 of 161) month by month. When it is at
+  least 95% sure, it was right 96% of the time in both tests (111 of 116, and 74 of 77). So it is used for confidence, not
+  to overrule the agent. `nimble:9b` was no better on the folds (146 of 189).
+- **Voting is not worth it.** The best vote of three models got 166 of 189 fold rows, against 164 for the best one alone,
+  for three times the work. On 19 rows, all five models are wrong.
+
 **Which model.** All ran on this computer (an M5 Pro with 48 GB), on the same folds and the same version of the agent,
 slightly older than the final one.
 
@@ -275,7 +301,8 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
    (`ollama pull qwen3.6`, about 23 GB; `AGENT_MODEL` picks another). Then press **Investigate uncertain** in
    the UI, or run `make agent RUN=<id>`. `make agent-dev MODELS=a,b` compares models on your own training rows.
    `CATEGORIZER=rules` leaves everything but the fixed keyword rules to the agent. `make learn` writes or revises the
-   rulebook, which is optional; `LEARNER_MODEL` picks its model.
+   rulebook, which is optional; `LEARNER_MODEL` picks its model. `make decision-model` prepares the
+   optional second opinion.
 
 ## Privacy
 
