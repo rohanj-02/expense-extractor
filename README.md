@@ -202,6 +202,31 @@ So the agent alone does about as well as five hand-built layers and the agent to
 they are instant and always give the same answer, while the agent takes seconds per row. Compare the agent with the 69%
 those layers reach without a model, not only with the 13%.
 
+**Month by month, the way it would really be used.** Everything after June 2025 is hidden. The agent files July using only
+what was known before July; then July's true labels join the history, and it files August, and so on to December. Here it
+files every row itself, with no rules in front of it. The categorizer is retrained before each month.
+
+| | Rows | Keyword rules | Categorizer, retrained monthly | Agent | Agent with a rulebook it keeps |
+|---|---|---|---|---|---|
+| July | 13 | 8% (1) | 85% (11) | 69% (9) | 69% (9) |
+| August | 22 | 18% (4) | 55% (12) | 73% (16) | 73% (16) |
+| September | 25 | 12% (3) | 60% (15) | 80% (20) | 76% (19) |
+| October | 44 | 16% (7) | 59% (26) | 80% (35) | 77% (34) |
+| November | 39 | 15% (6) | 64% (25) | 82% (32) | 79% (31) |
+| December | 18 | 22% (4) | 61% (11) | 67% (12) | 67% (12) |
+| **All** | **161** | **16% (25)** | **62% (100)** | **77% (124)** | **75% (121)** |
+
+- **This is the number to expect in daily use**, and it is lower than the folds because the agent cannot look at later
+  months. Without the card used for UPI payments (121 rows) it is 80% (97) for the agent, 67% (81) for the categorizer
+  and 14% (17) for the keyword rules.
+- **The rulebook.** A second model (the learner, `core/rulebook.py`) reads the past, writes rules such as "a line with
+  *kestrel* is Movies", and revises them after each month. Code tests every rule on past rows before it is saved, and
+  retires it when it stops holding. The agent gets the rules that match a line as evidence, and can leave notes about
+  patterns it saw. It made no measurable difference: 75% against 77% without one. The agent already finds the same
+  patterns by searching the history.
+- **Free-text lessons made it worse.** When the learner could also write advice from the agent's mistakes, accuracy fell
+  to 71% (115 of 161), because advice drawn from one odd row misfiled later ones. It is off by default.
+
 **Which model.** All ran on this computer (an M5 Pro with 48 GB), on the same folds and the same version of the agent,
 slightly older than the final one.
 
@@ -249,7 +274,8 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
 6. For the agent, install [Ollama](https://ollama.com) and a model with tool calling
    (`ollama pull qwen3.6`, about 23 GB; `AGENT_MODEL` picks another). Then press **Investigate uncertain** in
    the UI, or run `make agent RUN=<id>`. `make agent-dev MODELS=a,b` compares models on your own training rows.
-   `CATEGORIZER=rules` leaves everything but the fixed keyword rules to the agent.
+   `CATEGORIZER=rules` leaves everything but the fixed keyword rules to the agent. `make learn` writes or revises the
+   rulebook, which is optional; `LEARNER_MODEL` picks its model.
 
 ## Privacy
 

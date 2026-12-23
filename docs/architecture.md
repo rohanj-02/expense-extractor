@@ -185,6 +185,14 @@ The model is not trusted to follow rules. The code enforces them:
 learns from past decisions (aliases, memories, nearest neighbours) is switched off, and the agent reads the same decisions
 itself. It is slower, since most rows then need the model.
 
+**The rulebook.** `make learn` has a model (`LEARNER_MODEL`, the agent's own by default) read the labelled history and write
+rules: words on the line, optionally an account and an amount range, and a category. The learner proposes and code decides.
+A rule is saved only if it held at least 70% of the time on at least three recent rows, so a rule can replace an old way of
+filing. Run it again after signing off a statement: each rule's record is updated with what you approved, rules that were
+wrong more often than right lately are retired, and the learner sees the agent's mistakes. Rules reach the agent as evidence
+with ids (`R1`), next to its own searches, and it may leave notes for the learner. `eval/walk_forward.py` measures all this
+month by month. Without `data/rulebook.json` the agent works as described above.
+
 It is off in the daily loop by default because it takes seconds per row. Press **Investigate uncertain** in
 the UI, run `make agent RUN=<id>`, or set `PIPELINE_AGENT=1`. Results on real data are in the
 [README](../README.md#does-it-work-on-real-data).
