@@ -144,6 +144,14 @@ first model used, 94%. The first version of the data scored 93%; after that run,
 were added, because nothing in the history showed how the owner files some marketplace purchases. The test rows did not
 change. `make benchmark` repeats the scoring.
 
+**From a few keyword rules.** The categorizer above already learns from the history, which is most of the work. With only
+ten generic keyword rules in front of it, the agent does that learning itself, by searching:
+
+| Before the agent | Alone | With the agent |
+|---|---|---|
+| Ten fixed keyword rules | 22% | **95%** |
+| The full categorizer | 78% | **97%** |
+
 ## Does it work on real data?
 
 It helps a lot, and it is still short of its target of 95%. These are the only real-data numbers in this repository:
@@ -178,6 +186,21 @@ The final code ran twice.
 - **The agent's confidence is informative.** Over the two runs its suggestions were right 76 of 90 times at high
   confidence and 35 of 66 at medium or low. Treat a low one as a hint.
 - **It rarely does harm.** Accepting everything broke 1 previously right row in one run and 1 in the other.
+
+**From fixed keyword rules alone.** `CATEGORIZER=rules` switches off everything the categorizer learns from the history
+(aliases, exact matches, merchant words, nearest neighbours) and leaves that to the agent. The keyword rules were not made
+worse for this: they are the owner's own, and only ever covered a few merchants.
+
+| Rows scored | n | Keyword rules alone | Keyword rules, then the agent, two runs |
+|---|---|---|---|
+| All | 189 | 13% (25) | 84%, 84% (159, 159) |
+| Without lines that say UPI | 180 | 12% (22) | 83%, 83% (150, 150) |
+| Also without the card used for UPI payments | 145 | 12% (17) | 88%, 89% (127, 129) |
+| Holdout, all | 44 | 18% (8) | 77% (34) |
+
+So the agent alone does about as well as five hand-built layers and the agent together. The layers still earn their place:
+they are instant and always give the same answer, while the agent takes seconds per row. Compare the agent with the 69%
+those layers reach without a model, not only with the 13%.
 
 **Which model.** All ran on this computer (an M5 Pro with 48 GB), on the same folds and the same version of the agent,
 slightly older than the final one.
@@ -226,6 +249,7 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
 6. For the agent, install [Ollama](https://ollama.com) and a model with tool calling
    (`ollama pull qwen3.6`, about 23 GB; `AGENT_MODEL` picks another). Then press **Investigate uncertain** in
    the UI, or run `make agent RUN=<id>`. `make agent-dev MODELS=a,b` compares models on your own training rows.
+   `CATEGORIZER=rules` leaves everything but the fixed keyword rules to the agent.
 
 ## Privacy
 

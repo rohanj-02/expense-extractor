@@ -181,6 +181,10 @@ The model is not trusted to follow rules. The code enforces them:
 | Hostile emails are harmless | Tools only read local files. Nothing sends, writes or fetches, so instructions hidden in an email have nothing to act with, and the UI escapes all text |
 | Bounded | At most 6 model turns per row; the last one offers only the two finishing tools |
 
+**Agent-first mode.** With `CATEGORIZER=rules` only the fixed keyword rules run before the agent. Everything the cascade
+learns from past decisions (aliases, memories, nearest neighbours) is switched off, and the agent reads the same decisions
+itself. It is slower, since most rows then need the model.
+
 It is off in the daily loop by default because it takes seconds per row. Press **Investigate uncertain** in
 the UI, run `make agent RUN=<id>`, or set `PIPELINE_AGENT=1`. Results on real data are in the
 [README](../README.md#does-it-work-on-real-data).
