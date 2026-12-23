@@ -79,7 +79,7 @@ def walk(classifier, learner, until: str, months: int, frozen: bool = False, boo
         student = Learner(learner, book, verbose=True, jobs=jobs, lessons=lessons)
         if not book.rules:
             t0 = time.time()
-            student.study(history, first, [r for r in stmt if r["date_iso"] < first], accounts)
+            student.study(history, first, [r for r in stmt if r["date_iso"] < first], accounts, emails)
             print(f"learner: {len(book.rules)} rules from the past, {time.time() - t0:.0f} s", file=sys.stderr, flush=True)
     out = []
     for month in calendar:
@@ -87,7 +87,7 @@ def walk(classifier, learner, until: str, months: int, frozen: bool = False, boo
         if not frozen:
             history = known(f"{month}-01")
         if student is not None and month == test[0] and practice:
-            student.study(history, f"{month}-01", [r for r in stmt if r["date_iso"] < f"{month}-01"], accounts)
+            student.study(history, f"{month}-01", [r for r in stmt if r["date_iso"] < f"{month}-01"], accounts, emails)
             print(f"rulebook at the start of the test: {len(book.rules)} rules, {len(book.lessons)} lessons", flush=True)
         base = baselines(month, stmt) if month in test else {r["zuid"]: ("", "") for r in rows}
         blank = [_as_row(r, {"category": "Uncategorized", "tier_abc": "C"}) for r in rows]

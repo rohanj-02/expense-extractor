@@ -135,3 +135,34 @@ def test_learning_from_signed_off_statements_uses_each_row_once(tmp_path):
     again = Rulebook(tmp_path / "rulebook.json")
     assert again.used == ["N1"] and again.lessons == book.lessons
     assert learn(again, Script(), Script(), HISTORY, [], tmp_path / "runs", [], "2026-07-06")["new_rows"] == 0
+
+
+def test_no_rule_is_written_from_one_row_or_one_day():
+    once = [past("KESTREL", "Movies", "2026-05-05")]
+    one_day = [past("KESTREL", "Movies", "2026-05-05", z=str(i)) for i in range(6)]
+    for history in (once, one_day, HISTORY[:3]):
+        assert "not a pattern" in Rulebook().propose({"words": ["kestrel"], "category": "Movies"}, history, TODAY, CATS, ACC)["rejected"]
+
+
+LUNCH = [past("canteen", "Lunch", f"2026-06-{d:02d}", amount=a) for d, a in
+         ((1, 102.0), (2, 142.0), (3, 102.0), (4, 142.0), (5, 102.0), (8, 102.0))]
+
+
+def test_a_rule_can_be_a_fixed_set_of_amounts_on_working_days():
+    book = Rulebook()
+    rule = {"words": [], "amounts": [102, 142], "days": "Monday to Friday", "category": "Lunch"}
+    assert "saved" in book.propose(rule, LUNCH + HISTORY, TODAY, [*CATS, "Lunch"], ACC)
+    line = {"descriptor": "RAZ*QUILLFOODS", "amount": 142.0, "date_iso": "2026-07-02", "type": "expense", "account_uid": "B"}
+    assert [r["id"] for r in book.matching(line)] == ["R1"]
+    assert book.matching({**line, "date_iso": "2026-07-04"}) == [] and book.matching({**line, "amount": 141.0}) == []
+    assert "on Monday to Friday" in book.describe(book.rules[0])
+
+
+def test_the_learner_is_shown_what_repeats_and_the_email_that_comes_with_it():
+    fund = [past("FERNFUND SIP", "Investment", f"2026-0{m}-05", amount=5000.0) for m in range(1, 6)]
+    mails = [{"from_addr": "Fern <no-reply@fernfund.example>", "date_iso": f"2026-0{m}-06", "amounts": [5000.0]} for m in range(1, 6)]
+    model = Script()
+    Learner(model, Rulebook()).study(fund + LUNCH + [past("ONCE ONLY", "Cab", "2026-06-03")], TODAY, [], ACC, mails)
+    page = model.seen[0][1]["content"]
+    assert "about once a month" in page and "5 came with an email from fernfund.example" in page
+    assert "exactly 102 (expense): Lunch 4 of 4, on 4 days" in page and "once" not in page.split("Regular payments")[1].replace("about once", "")

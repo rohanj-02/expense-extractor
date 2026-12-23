@@ -11,8 +11,10 @@ Two roles, which can be two different models:
 
 The learner proposes, code disposes. Every rule is tested on the whole history before it is saved:
 
-  - A rule names words on the line, and optionally the account and an amount range. It has to have
-    held at least MIN_SHARE of the time, on at least MIN_CASES past rows.
+  - A rule describes something that keeps happening: words on the line, a fixed set of amounts, or both,
+    and optionally the account, an amount range, and working days or weekends. It has to have held at least
+    MIN_SHARE of the time, on at least MIN_CASES past rows from at least MIN_DAYS different days. Nothing
+    is ever learned from a single row.
   - A rule without words describes a habit ("a line that is only a person's name, on this account,
     40 to 320"). Code cannot check its `when`, so it is only kept if its category is the most
     common one in that range, and it is always shown with its real record.
@@ -38,10 +40,11 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from core.agent import _days_apart, _plain, _same_token, _tokens, flow
+from core.agent import _days_apart, _payee_tokens, _plain, _same_amount, _same_token, _tokens, flow
 from core.legal_names import brand_for
 
-MIN_CASES = 3
+MIN_CASES = 4             # a rule needs this many past payments ...
+MIN_DAYS = 3              # ... on this many different days: one purchase, or one evening, is not a pattern
 MIN_SHARE = 0.7
 RECENT_DAYS = 365
 TEST_CASES = 12
@@ -50,6 +53,21 @@ LAST_CASES = 4
 BATCH = 45
 MAX_TURNS = 4
 MAX_LESSONS = 20
+
+
+PARTS_OF_WEEK = ("Monday to Friday", "weekends")
+
+
+def _part_of_week(day: str) -> str:
+    try:
+        return PARTS_OF_WEEK[date.fromisoformat(day[:10]).weekday() >= 5]
+    except ValueError:
+        return ""
+
+
+def _checkable(rule: dict) -> bool:
+    """Whether code alone can tell if a line fits. A habit's `when` ("only a person's name") needs a reader."""
+    return bool(rule["words"] or rule.get("amounts"))
 
 
 class Rulebook:
@@ -70,7 +88,11 @@ class Rulebook:
     # --- matching -----------------------------------------------------------
 
     @staticmethod
-    def _fits(rule: dict, words: list[str], account: str, amount: float, kind: str) -> bool:
+    def _fits(rule: dict, words: list[str], account: str, amount: float, kind: str, day: str = "") -> bool:
+        if rule.get("days") and _part_of_week(day) != rule["days"]:
+            return False
+        if rule.get("amounts") and not any(abs(amount - a) < 0.005 for a in rule["amounts"]):
+            return False
         return (rule["kind"] == kind and (not rule["account"] or rule["account"] == account)
                 and (rule["min_amount"] is None or amount >= rule["min_amount"])
                 and (rule["max_amount"] is None or amount <= rule["max_amount"])
@@ -84,21 +106,22 @@ class Rulebook:
         """The rules that apply to a row: the most specific first, then the best record."""
         words = self._words(row.get("descriptor", ""))
         hits = [r for r in self.rules if self._fits(r, words, row.get("account_uid") or "", float(row.get("amount") or 0),
-                                                    flow(row))]
-        return sorted(hits, key=lambda r: (-len(r["words"]), -r["held"] / max(1, r["cases"]), r["id"]))
+                                                    flow(row), row.get("date_iso") or "")]
+        return sorted(hits, key=lambda r: (-len(r["words"]), not r.get("amounts"), -r["held"] / max(1, r["cases"]), r["id"]))
 
-    def test(self, rule: dict, history: list[dict], today: str) -> tuple[int, int, dict]:
-        """(times it held, times it applied, what those rows were) on the recent history."""
+    def test(self, rule: dict, history: list[dict], today: str) -> tuple[int, int, dict, int]:
+        """(times it held, times it applied, what those rows were, on how many days it held) on the recent history."""
         seen: dict = {}
         for h in history:
             gap = _days_apart(today, h.get("date_iso", ""))
             if h.get("category") and gap is not None and 0 <= gap <= RECENT_DAYS and self._fits(
                     rule, self._words(h.get("descriptor", "")), h.get("account_uid") or "",
-                    float(h.get("amount") or 0), flow(h)):
+                    float(h.get("amount") or 0), flow(h), h.get("date_iso") or ""):
                 seen.setdefault(h.get("zuid") or id(h), (gap, h["category"]))
-        latest = sorted(seen.values(), key=lambda x: x[0])[:TEST_CASES if rule["words"] else 5 * TEST_CASES]
+        latest = sorted(seen.values(), key=lambda x: x[0])[:TEST_CASES if _checkable(rule) else 5 * TEST_CASES]
         ways = Counter(c for _, c in latest)
-        return ways.get(rule["category"], 0), sum(ways.values()), dict(ways.most_common(6))
+        return (ways.get(rule["category"], 0), sum(ways.values()), dict(ways.most_common(6)),
+                len({gap for gap, c in latest if c == rule["category"]}))
 
     # --- what the learner may do --------------------------------------------
 
@@ -112,18 +135,23 @@ class Rulebook:
         if args.get("account") and not acct:
             return {"error": f"there is no account {args['account']!r}"}
         rule = {"words": words, "account": acct, "min_amount": num("min_amount"), "max_amount": num("max_amount"),
+                "amounts": sorted({float(a) for a in (args.get("amounts") or []) if a})[:12],
+                "days": args.get("days") if args.get("days") in PARTS_OF_WEEK else "",
                 "kind": "income" if args.get("kind") == "income" else "expense", "category": cat,
                 "when": str(args.get("when") or "")[:160]}
-        if not words and not (rule["when"] and rule["max_amount"] and acct):
-            return {"error": "a rule without words needs `when`, an account and a max_amount"}
-        held, cases, ways = self.test(rule, history, today)
-        if words and (cases < MIN_CASES or held / cases < MIN_SHARE):
+        if not _checkable(rule) and not (rule["when"] and rule["max_amount"] and acct):
+            return {"error": "a rule without words needs `amounts`, or `when` with an account and a max_amount"}
+        held, cases, ways, days = self.test(rule, history, today)
+        if cases and (held < MIN_CASES or days < MIN_DAYS):
+            return {"rejected": f"it held {held} times, on {days} different days: that is not a pattern yet",
+                    "those_rows_were": ways}
+        if _checkable(rule) and (cases < MIN_CASES or held / cases < MIN_SHARE):
             return {"rejected": f"it held {held} of the last {cases} times", "those_rows_were": ways,
                     "hint": "narrow it with another word, an account or an amount range, or drop it"}
-        if not words and (not ways or max(ways, key=ways.get) != cat or held < 5):
+        if not _checkable(rule) and (not ways or max(ways, key=ways.get) != cat or held < 5):
             return {"rejected": f"{cat} is not the most common category there", "those_rows_were": ways}
         same = next((r for r in self.rules if all(r[k] == rule[k] for k in ("words", "account", "min_amount", "max_amount",
-                                                                            "kind"))), None)
+                                                                            "amounts", "days", "kind"))), None)
         if same:
             same.update(category=cat, when=rule["when"], held=held, cases=cases, last=[])
             return {"updated": same["id"], "record": f"{held} of {cases}"}
@@ -153,7 +181,7 @@ class Rulebook:
         for row in rows:
             for r in self.matching(row):
                 ok = r["category"] == row["truth"]
-                if r["words"]:                    # a habit's `when` cannot be checked, so it is not scored
+                if _checkable(r):                 # a habit's `when` cannot be checked, so it is not scored
                     r["held"], r["cases"] = r["held"] + ok, r["cases"] + 1
                     r["last"] = (r["last"] + [int(ok)])[-LAST_CASES:]
         gone = [r["id"] for r in self.rules if len(r["last"]) >= 2 and sum(r["last"]) * 2 < len(r["last"])]
@@ -166,6 +194,10 @@ class Rulebook:
             parts.append(rule["when"])
         if rule["account"]:
             parts.append(f"account {(accounts or {}).get(rule['account'], 'this one')}")
+        if rule.get("amounts"):
+            parts.append("amount exactly " + " or ".join(f"{a:g}" for a in rule["amounts"]))
+        if rule.get("days"):
+            parts.append(f"on {rule['days']}")
         if rule["min_amount"] or rule["max_amount"]:
             parts.append(f"amount {rule['min_amount'] or 0:g} to {rule['max_amount'] or 'any'}")
         return f"{'; '.join(parts)} → {rule['category']} (held {rule['held']} of {rule['cases']} times)"
@@ -187,6 +219,11 @@ If nothing does, write a rule for the most recent way only if it clearly leads.
 - You may also write rules for well-known merchants of a kind the person clearly has a category for, if past rows support it.
 - Lines that are only a person's name are usually small direct payments. For those, write a habit: no words, \
 `when` = "the line is only a person's name", the account, and an amount range.
+- A rule is about something that KEEPS happening. Never write one from a single line, however clear it looks: it needs at \
+least 4 payments on 3 different days. The page of regular payments lists what repeats: the same payee, the same few amounts, \
+only on working days, every month, or always with an email from the same sender.
+- A fixed set of amounts can be a rule of its own (`amounts`, without words): a set lunch price stays the same when the \
+company name or the account changes. Add `days` if it only happens on working days.
 - Every rule is tested on its latest past cases before it is saved. If one is rejected, read why, then narrow it or move on.
 - Do not repeat rules that are already in the book. Send all your rules in one turn, one save_rule call each. \
 In the next turn fix the rejected ones that are worth it, again all at once. Then call finish.
@@ -219,6 +256,8 @@ def _learner_tools(lessons: bool = False) -> list[dict]:
               words={"type": "array", "items": text, "description": "words that must all be on the line; [] for a habit"},
               category=text, kind={"type": "string", "enum": ["expense", "income"]},
               account={**text, "description": "only for this account, such as acct2"}, min_amount=number, max_amount=number,
+              amounts={"type": "array", "items": number, "description": "only these exact amounts, such as set prices"},
+              days={"type": "string", "enum": list(PARTS_OF_WEEK), "description": "only if it happens on just these days"},
               when={**text, "description": "for a habit: what the line looks like, in words"}),
         _spec("test_words", "See how past lines with these words were filed, without saving anything.", ("words",),
               words={"type": "array", "items": text}),
@@ -235,11 +274,15 @@ class Learner:
         self.backend, self.book, self.verbose, self.jobs, self.lessons = backend, book, verbose, jobs, lessons
         self._lock = threading.Lock()
 
-    def study(self, history: list[dict], today: str, lines: list[dict], accounts: dict[str, str]) -> int:
+    def study(self, history: list[dict], today: str, lines: list[dict], accounts: dict[str, str],
+              emails: Optional[list[dict]] = None) -> int:
         """Read labelled statement lines in batches, plus what words and amounts say across the history."""
         self._setup(history, today, accounts)
+        regular = self._regular(emails or [])
         before = len(self.book.rules)
         shown = ["How the person's words, brands and small payments were filed:\n" + part for part in self._statistics()]
+        if regular:
+            shown.insert(0, "Regular payments of the past year. These are the best rules to write:\n" + "\n".join(regular))
         rows = sorted(lines, key=lambda r: r.get("date_iso", ""), reverse=True)
         for i in range(0, len(rows), BATCH):
             shown.append("Statement lines and how the person filed them (date | line | account | amount | category):\n"
@@ -319,6 +362,53 @@ class Learner:
                     out.append(f"{name}, {lo} to {hi}: {ways_of(Counter(h['category'] for h in near), 4)} | "
                                f"{ways_of(Counter(h['category'] for h in near if id(h) in new), 4)}")
         return pages + (["\n".join(out)] if len(out) > 1 else [])
+
+    @staticmethod
+    def _senders(h: dict, emails: list[dict], word: str = "") -> set[str]:
+        """Who wrote within a few days of this payment, naming its amount or being the payee. Bank alerts say nothing."""
+        out = set()
+        for e in emails:
+            gap = _days_apart(e.get("date_iso", ""), h.get("date_iso", ""))
+            if gap is None or abs(gap) > 5 or e.get("_is_bank_alert"):
+                continue
+            sender = str(e.get("from_addr") or "").split("@")[-1].strip("> ").lower()
+            if (any(_same_token(word, t) for t in _tokens(sender)) if word else False) or (
+                    abs(gap) <= 3 and any(_same_amount(a, h.get("amount") or 0) for a in e.get("amounts") or [])):
+                out.add(sender)
+        return out - {""}
+
+    def _regular(self, emails: list[dict], top: int = 60) -> list[str]:
+        """What repeats, found in code: a payee or an exact amount seen on MIN_DAYS different days or more and mostly
+        filed one way, with its days of the week, its rhythm and the sender of the email that comes with it."""
+        rows = list({h.get("zuid") or id(h): h for h in self.recent}.values())
+        groups: dict[tuple, list[dict]] = {}
+        for h in rows:
+            amount = float(h.get("amount") or 0)
+            for w in set(_payee_tokens(h.get("descriptor", ""))):
+                groups.setdefault(("word", w, flow(h)), []).append(h)
+            if amount and not (amount >= 100 and amount % 50 == 0):
+                groups.setdefault(("amount", amount, flow(h)), []).append(h)
+        found = []
+        for (what, key, kind), hs in groups.items():
+            days = sorted({h["date_iso"] for h in hs if h.get("date_iso")})
+            cat, n = Counter(h["category"] for h in hs).most_common(1)[0]
+            if len(days) < MIN_DAYS or n < MIN_CASES or n / len(hs) < MIN_SHARE:
+                continue
+            text = [f'{"the word " + key if what == "word" else f"exactly {key:g}"} ({kind}): {cat} {n} of {len(hs)}, on {len(days)} days']
+            parts = Counter(_part_of_week(d) for d in days)
+            if len(days) >= 5 and parts.most_common(1)[0][1] >= 0.95 * len(days):
+                text.append(f"only {parts.most_common(1)[0][0]}")
+            same = [(a, c) for a, c in Counter(float(h.get("amount") or 0) for h in hs).most_common(6) if c >= 2]
+            if what == "word" and sum(c for _, c in same) >= len(hs) / 2:
+                text.append("mostly exactly " + ", ".join(f"{a:g} ({c}x)" for a, c in same))
+            gaps = sorted(_days_apart(b, a) for a, b in zip(days, days[1:]))
+            if sum(26 <= g <= 35 for g in gaps) >= 0.6 * len(gaps):
+                text.append("about once a month")
+            senders = Counter(s for h in hs for s in self._senders(h, emails, key if what == "word" else ""))
+            if senders and senders.most_common(1)[0][1] >= max(2, len(hs) / 2):
+                text.append(f"{senders.most_common(1)[0][1]} came with an email from {senders.most_common(1)[0][0]}")
+            found.append((-len(text), -len(days), "; ".join(text)))
+        return [x for *_, x in sorted(found)[:top]]
 
     def _session(self, shown: str, lessons: bool = False) -> None:
         book = "\n".join(f"{r['id']}: {self.book.describe(r, self.accounts)}" for r in self.book.rules) or "(empty)"
@@ -401,7 +491,7 @@ def learn(book: Rulebook, learner, classifier, history: list[dict], lines: list[
     accounts, student = account_names(history), Learner(learner, book, lessons=lessons)
     report: dict = {}
     if not book.rules:
-        report["studied"] = student.study(history, today, lines, accounts)
+        report["studied"] = student.study(history, today, lines, accounts, emails)
     new = signed_off(runs_dir, set(book.used))
     if new:
         hidden = {r["zuid"] for r in new}
