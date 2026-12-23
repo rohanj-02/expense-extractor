@@ -194,7 +194,7 @@ def test_mixed_past_expenses_cannot_be_high_confidence():
 
 
 def test_agent_may_give_up_and_is_stopped_when_it_loops():
-    a, _ = agent(call("no_suggestion", reason="Nothing found."))
+    a, _ = agent(call("search_emails", amount=1500), call("no_suggestion", reason="Nothing found."))
     assert a.investigate(ROW)["reason"] == "Nothing found."
     a, script = agent(*[call("search_emails", amount=1500)] * 50, max_steps=4)
     out = a.investigate(ROW)
@@ -456,3 +456,84 @@ def test_a_transfer_filed_under_a_category_counts_by_the_way_the_money_went():
     paid = {**row, "predicted_category": "Investment"}
     assert mark_misfits([paid], [sent, *HISTORY]) == 0
     assert mark_misfits([{**paid, "type": "income"}], [sent, {**sent, "type_name": "income", "category": "Salary"}]) == 1
+
+
+def _paid(line, amount, day, category="Lunch", account="ACC1", z=None):
+    return {"zuid": z or f"{line}{amount}{day}", "descriptor": line, "memo": "", "amount": amount, "date_iso": day, "category": category,
+            "category_uid": f"U-{category}", "type_name": "expense", "account_uid": account}
+
+
+def _look(history, **row):
+    return ToolBox({**ROW, **row}, history, [], [ROW]).first_look()
+
+
+def test_the_city_on_a_bank_line_does_not_make_two_payees_alike():
+    past = [_paid("OAKBARREL SPIRITS Bangalore kaIN", 545.0, "2026-05-01", "Drinks"),
+            _paid("FERNSHOP Bangalore kaIN", 300.0, "2026-05-02", "Shopping")]
+    look = _look(past, descriptor="FERNSHOP Mumbai mhIN", amount=310.0)
+    assert set(look["those_words_were_filed_under"]) == {"Shopping"}
+    assert _look(past, descriptor="Bangalore", amount=310.0)["closest_past_expenses"]      # nothing else on the line: keep it
+
+
+def test_nearly_identical_payments_are_shown_if_they_were_all_filed_one_way():
+    past = [_paid("PYU*Fernshop LimitedMumbai", 300.0, "2026-02-01", "Groceries"), _paid("PYU*Fernshop LimitedMumbai", 320.0, "2026-06-01", "Groceries"),
+            _paid("PYU*Fernshop LimitedMumbai", 9000.0, "2026-06-10", "Appliances"), _paid("FernshopMUMBAI", 310.0, "2026-06-11", "Shopping")]
+    twins = _look(past, descriptor="PYU*Fernshop LimitedMumbai", amount=310.0)["nearly_identical_past_payments"]
+    assert twins["payments"] == 2 and twins["filed_under"] == "Groceries" and twins["latest"][0]["date"] == "2026-06-01"
+    assert "nearly_identical_past_payments" not in _look(past, descriptor="OAKBARREL", amount=310.0)
+    mixed = [*past, _paid("PYU*Fernshop LimitedMumbai", 305.0, "2026-06-12", "Shopping")]
+    assert "nearly_identical_past_payments" not in _look(mixed, descriptor="PYU*Fernshop LimitedMumbai", amount=310.0)
+
+
+def test_an_amount_that_keeps_coming_back_explains_a_line_from_an_unknown_company():
+    past = [_paid("canteen", 102.0, f"2026-06-{d:02d}") for d in (1, 2, 3, 4, 5, 8)]            # working days
+    unknown = {"descriptor": "RAZ*QUILLFOODS LLP", "amount": 102.0, "account_uid": "ACC9"}
+    seen = _look(past, **unknown, date_iso="2026-06-23")["this_exact_amount_before"]
+    assert seen["were_for"] == {"Lunch": 6} and seen["days"] == "Monday to Friday"
+    assert "this_exact_amount_before" not in _look(past, **unknown, date_iso="2026-06-27")      # a Saturday
+    assert "this_exact_amount_before" not in _look(past[:2], **unknown, date_iso="2026-06-23")  # twice is not a pattern
+    same_day = [_paid("canteen", 102.0, "2026-06-01", z=str(i)) for i in range(5)]
+    assert "this_exact_amount_before" not in _look(same_day, **unknown, date_iso="2026-06-23")  # nor is one day
+    rounded = [_paid("canteen", 500.0, f"2026-06-{d:02d}") for d in (1, 2, 3, 4, 5, 8)]
+    assert "this_exact_amount_before" not in _look(rounded, **{**unknown, "amount": 500.0}, date_iso="2026-06-23")
+
+
+def test_a_repeated_amount_supports_only_what_it_was_for():
+    past = [_paid("canteen", 102.0, f"2026-06-{d:02d}") for d in (1, 2, 3, 4)] + [_paid("cinemax", 700.0, "2026-06-02", "Movies")]
+    row = {**ROW, "descriptor": "RAZ*QUILLFOODS LLP", "amount": 102.0, "date_iso": "2026-06-23", "account_uid": "ACC9"}
+    script = Script(call("suggest_category", category="Movies", confidence="high", reason="x", evidence=["P1"]),
+                    call("suggest_category", category="Lunch", confidence="high", reason="x", evidence=["P1"]))
+    res = Agent(script, past, [], [row]).investigate(row)
+    assert (res["category"], res["confidence"]) == ("Lunch", "medium") and "was for Lunch" in res["steps"][1]["error"]
+
+
+def test_one_slip_among_many_identical_payments_is_not_an_example():
+    from core.clean import without_slips
+    rent = [_paid("Rent", 16000.0, f"2026-0{m}-01", "Rent") for m in range(1, 6)]
+    slip, other = _paid("Rent", 16000.0, "2026-03-15", "Help"), _paid("FERNSHOP", 300.0, "2026-06-02", "Shopping")
+    assert without_slips([*rent, slip, other]) == [*rent, other]
+    latest = _paid("Rent", 16000.0, "2026-06-01", "Help")
+    assert without_slips([*rent, latest]) == [*rent, latest]                        # it may be how they file from now on
+    assert without_slips([*rent[:3], slip]) == [*rent[:3], slip]                    # too few to call it a slip
+    changed = [_paid("auto", 80.0, f"2026-05-{d:02d}", "Transport" if d < 6 else "Cab") for d in range(1, 11)]
+    assert without_slips(changed) == changed                                        # a new way of filing is not a slip
+
+
+def test_the_agent_may_not_give_up_without_searching():
+    row = {**ROW, "descriptor": "OAK VALUE MART", "amount": 65.0}
+    quits = call("no_suggestion", reason="too generic")
+    script = Script(quits, call("search_past_expenses", text="oak"), call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["T"]))
+    res = Agent(script, HISTORY, [], [row]).investigate(row)
+    assert res["status"] == "suggested" and "have not searched" in res["steps"][1]["error"]
+    res = Agent(Script(quits, quits), HISTORY, [], [row]).investigate(row)
+    assert res["status"] == "no_suggestion" and res["reason"] == "too generic"        # it is asked once, not forced
+
+
+def test_the_agent_is_asked_once_before_giving_up_on_a_clear_habit():
+    row = {**ROW, "descriptor": "RAMESH K", "amount": 104.0, "account_uid": "ACC1"}
+    looks, quits = call("search_past_expenses", text="ramesh"), call("no_suggestion", reason="only a name")
+    script = Script(looks, quits, call("suggest_category", category="Cab", confidence="low", reason="r", evidence=["A1"]))
+    assert Agent(script, _rides(8), [], [row]).investigate(row)["category"] == "Cab"
+    script = Script(looks, quits, call("no_suggestion", reason="a business"))
+    res = Agent(script, _rides(8), [], [row]).investigate(row)
+    assert res["status"] == "no_suggestion" and res["reason"] == "a business"

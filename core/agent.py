@@ -40,9 +40,11 @@ import re
 import time
 from collections import Counter
 from datetime import date
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Optional
 
+from core.clean import without_slips
 from core.legal_names import brand_for
 from core.merchant_memory import GATEWAYS
 
@@ -60,6 +62,12 @@ HABIT_MAX = 30            # only the closest in time count, because habits chang
 HABIT_SHARE = 1 / 3       # a habit alone supports only its leading category, and only from this share
 LATEST_IN_GROUP = 10      # a broad group that none of this many latest payments in it use has been left behind
 IN_USE_DAYS = 60          # a category not used this close to the row says nothing about the row's habit
+TWIN_LINE, TWIN_AMOUNT = 0.9, 0.3   # nearly identical: the same line almost letter for letter, and an amount this close
+SEARCHES = ("search_past_expenses", "search_emails", "nearby_transactions")
+TWIN_LATEST = 6           # and the latest of them must all have been filed one way
+AMOUNT_DAYS = 365         # an exact amount that keeps coming back, on any account, this far either side
+AMOUNT_MIN_DAYS = 3       # on at least this many different days: once or twice is not a pattern
+AMOUNT_SHARE = 0.7        # and mostly for one thing
 CATEGORY_WORDS = 6        # typical words shown with each category
 CONTESTED_SHARE = 0.8     # a merchant is contested when its usual category covers less than this
 
@@ -67,6 +75,11 @@ CONTESTED_SHARE = 0.8     # a merchant is contested when its usual category cove
 _RAIL_WORDS = {"upi", "pos", "ecom", "card", "neft", "imps", "rtgs", "ach", "nach", "txn", "ref", "the", "and",
                "ltd", "pvt", "private", "limited", "india", "payment", "pay", "transfer", "bank", "for", "from",
                "with", "com", "www", "purchase", "debit", "credit", "inr"} | GATEWAYS
+
+# Where, not who
+_PLACES = {"bangalore", "bengaluru", "mumbai", "delhi", "gurgaon", "gurugram", "noida", "hyderabad", "chennai", "pune",
+           "kolkata", "ahmedabad", "jaipur"}
+_STATE_TAILS = {f"{s}in" for s in ("ka", "mh", "dl", "hr", "up", "tn", "ts", "tg", "wb", "gj", "rj", "kl")} | {"http", "https"}
 
 
 def is_uncertain(row: dict) -> bool:
@@ -88,6 +101,18 @@ def needs_agent(row: dict) -> bool:
 def _tokens(text: str) -> list[str]:
     return [t for t in re.findall(r"[a-z0-9]+", (text or "").lower())
             if len(t) > 2 and t not in _RAIL_WORDS]
+
+
+def _payee_tokens(text: str) -> list[str]:
+    """The words that say who was paid. Banks end a line with a city and a state ("OAKSTORE Bangalore kaIN"), which
+    would match every other payee in town. A city glued to the name (OAKSTOREBANGALORE) stays: it is how one branch
+    or one of a company's payment terminals signs, and that can tell two uses of a merchant apart."""
+    words = _tokens(text)
+    return [w for w in words if w not in _PLACES and w not in _STATE_TAILS] or words
+
+
+def _letters(text: str) -> str:
+    return re.sub(r"[^a-z]", "", (text or "").lower())
 
 
 def _same_token(a: str, b: str) -> bool:
@@ -124,7 +149,8 @@ class ToolBox:
         self.history = [h for h in history if h.get("category") and h["category"] != "Uncategorized"]
         self.seen: dict[str, dict] = {"T": {"kind": "statement line", "text": row.get("descriptor", "")}}
         self._ids: dict[tuple, str] = {}
-        self._doc_tokens = [set(_tokens(f'{h.get("descriptor", "")} {h.get("memo") or ""}')) for h in self.history]
+        texts = [f'{h.get("descriptor", "")} {h.get("memo") or ""}' for h in self.history]
+        self._doc_tokens = [set(_tokens(t)) for t in texts]
         self._df = Counter(t for toks in self._doc_tokens for t in toks)
 
     def call(self, name: str, args: dict) -> dict:
@@ -156,6 +182,7 @@ class ToolBox:
 
     def _search_past_expenses(self, text: str = "", amount=None) -> dict:
         toks, amt = self._query(text, amount)
+        toks = _payee_tokens(str(text or "")) or toks
         n = max(1, len(self.history))
         hits = []
         for i, (h, doc) in enumerate(zip(self.history, self._doc_tokens)):
@@ -226,6 +253,51 @@ class ToolBox:
                 "payments": len(near), "were_for": dict(ways)}
 
 
+    def _twins(self) -> Optional[dict]:
+        """Past payments with nearly the same statement line and amount, if they were all filed one way."""
+        line, amount, near = _letters(self.row.get("descriptor", "")), float(self.row.get("amount") or 0), {}
+        if len(line) < 4:
+            return None
+        for i, h in enumerate(self.history):
+            theirs = _letters(h.get("descriptor", ""))
+            if (len(theirs) < 4 or flow(h) != flow(self.row)
+                    or abs(float(h.get("amount") or 0) - amount) > TWIN_AMOUNT * amount):
+                continue
+            match = SequenceMatcher(None, line, theirs, autojunk=False)
+            if match.real_quick_ratio() >= TWIN_LINE and match.quick_ratio() >= TWIN_LINE and match.ratio() >= TWIN_LINE:
+                near.setdefault(h.get("zuid") or i, (h.get("date_iso") or "", i, h))
+        latest = sorted(near.values(), key=lambda x: x[:2], reverse=True)[:TWIN_LATEST]
+        if len({h["category"] for *_, h in latest}) != 1:
+            return None
+        return {"payments": len(near), "filed_under": latest[0][2]["category"], "latest": [
+            {"id": self._cite("H", str(i), "past expense", f'{day} · {h.get("descriptor") or ""} · {float(h.get("amount") or 0):,.2f} · '
+                              f'filed under {h["category"]}' + (" · you approved this" if h.get("approved") else ""),
+                              category=h["category"]), "date": day, "description": h.get("descriptor"),
+             "amount": h.get("amount"), "category": h["category"]} for day, i, h in latest[:3]]}
+
+    def _repeated_amount(self) -> Optional[dict]:
+        """An unusual amount that keeps coming back for one thing (a set lunch price, a fixed fee), whichever
+        account or company name it was paid through. Round amounts are shared by too many things."""
+        amount, day = float(self.row.get("amount") or 0), self.row.get("date_iso", "")
+        if not amount or (amount >= 100 and amount % 50 == 0):
+            return None
+        same = {}
+        for i, h in enumerate(self.history):
+            gap = _days_apart(h.get("date_iso", ""), day)
+            if (gap is not None and abs(gap) <= AMOUNT_DAYS and flow(h) == flow(self.row)
+                    and abs(float(h.get("amount") or 0) - amount) < 0.005):
+                same.setdefault(h.get("zuid") or i, h)
+        ways, days = Counter(h["category"] for h in same.values()), {h["date_iso"] for h in same.values()}
+        if len(days) < AMOUNT_MIN_DAYS or max(ways.values()) < AMOUNT_SHARE * len(same):
+            return None
+        working = [date.fromisoformat(d).weekday() < 5 for d in days]
+        if all(working) and len(days) >= 5 and date.fromisoformat(day).weekday() >= 5:
+            return None                      # it only ever happens on working days, and this is a weekend
+        when = "Monday to Friday" if sum(working) >= 0.9 * len(days) else "any day of the week"
+        text = f"exactly {amount:,.2f} was paid on {len(days)} other days, {when}: " + ", ".join(f"{c} {n}" for c, n in ways.most_common(4))
+        return {"id": self._cite("P", "amount", "repeated amount", text, ways=dict(ways), of=len(same)), "paid_on_days": len(days),
+                "days": when, "this_line_is_on_a": date.fromisoformat(day).strftime("%A"), "were_for": dict(ways.most_common(4))}
+
     def _search_emails(self, text: str = "", amount=None) -> dict:
         toks, amt = self._query(text, amount)
         line = self.row.get("descriptor", "")
@@ -260,8 +332,10 @@ class ToolBox:
         past = self._search_past_expenses(text) if _tokens(text) else {"filed_under": {}, "results": []}
         brand = brand_for(text)
         known = self._search_past_expenses(brand) if brand and _tokens(brand) else None
-        habit, rules = self._habit(), self._rules()
-        return {**({"learned_rules_that_apply": rules} if rules else {}), **({"company_trades_as": brand, "past_expenses_at_that_brand": known["results"][:4],
+        habit, rules, twins, repeated = self._habit(), self._rules(), self._twins(), self._repeated_amount()
+        return {**({"nearly_identical_past_payments": twins} if twins else {}),
+                **({"this_exact_amount_before": repeated} if repeated else {}),
+                **({"learned_rules_that_apply": rules} if rules else {}), **({"company_trades_as": brand, "past_expenses_at_that_brand": known["results"][:4],
                     "brand_was_filed_under": known["filed_under"]} if known else {}),
                 "receipts_for_this_amount": [m for m in mails if abs(m["days_from_transaction"]) <= FIRST_LOOK_DAYS][:3],
                 "closest_past_expenses": past["results"][:4], "those_words_were_filed_under": past["filed_under"],
@@ -388,7 +462,7 @@ def tool_specs(categories: list[str], finishing_only: bool = False, notes: bool 
               confidence={"type": "string", "enum": ["high", "medium", "low"]},
               reason={"type": "string", "description": "one short sentence the person can check"},
               evidence={"type": "array", "items": {"type": "string"},
-                        "description": "ids of the results that support it (H1, E1, S1, A1), or T for the "
+                        "description": "ids of the results that support it (H1, E1, S1, A1, P1), or T for the "
                                        "statement line itself"}),
         _tool("no_suggestion", "Finish: nothing points to a category. The person will decide.",
               ("reason",), reason={"type": "string"}),
@@ -419,6 +493,10 @@ question, finish right away. Its past expenses may be other merchants that share
 search that found nothing: two or three different ones are enough.
 - The same payee filed the same way before is strong evidence. An email with the same amount is strong evidence. \
 A matching amount alone, with a different merchant, is weak.
+- nearly_identical_past_payments have the same line and about the same amount, and were all filed one way. File this line \
+that way and cite their ids, unless a receipt shows that something else was bought.
+- this_exact_amount_before is an unusual amount that keeps coming back for one thing, such as a set lunch price, even through \
+another account or company name. If the line could be that, file it the same way and cite P1.
 - When the same merchant was filed in different ways, a receipt decides: file by what was bought. Without a \
 receipt, use the way it was filed most in recent months ("last" shows when each was last used), with low confidence.
 - An email that does not name the payee (names_the_payee) is usually another purchase, even if an amount matches.
@@ -472,9 +550,9 @@ def _task(row: dict, first_look: dict) -> str:
 
 class Agent:
     def __init__(self, backend, history: list[dict], emails: list[dict], rows: list[dict],
-                 max_steps: int = MAX_STEPS, book=None):
-        self.backend, self.history, self.emails, self.rows = backend, history, emails, rows
-        self.max_steps, self.book = max_steps, book
+                 max_steps: int = MAX_STEPS, book=None, decider=None):
+        self.backend, self.history, self.emails, self.rows = backend, without_slips(history), emails, rows
+        self.max_steps, self.book, self.decider = max_steps, book, decider
         self.parents = self._parents()
 
     def _categories(self, row: dict) -> dict[str, str]:
@@ -515,7 +593,8 @@ class Agent:
             everywhere.update(c)
         parent = {h["category"]: h.get("category_parent") for h in self.history if h.get("category")}
         def typical(c: str) -> str:
-            own = [w for w in words[c] if w not in _tokens(c) and not w.isdigit()]
+            own = [w for w in words[c] if w not in _tokens(c) and not w.isdigit()
+                   and w not in _STATE_TAILS and w not in _PLACES]
             return ", ".join(sorted(own, key=lambda w: (-words[c][w] ** 2 / everywhere[w], w))[:CATEGORY_WORDS])
         return "\n".join(f"- {c} [{'in ' + parent[c] + ', ' if parent.get(c) else ''}used {used[c]}x, last {last[c]}, "
                          f"such as: {typical(c)}]" for c in cats)
@@ -554,7 +633,11 @@ class Agent:
         rules = [seen[c] for c in cited if seen[c]["kind"] == "learned rule"]
         if rules and not past and not any(r["category"] == cat for r in rules) and not any(c[0] in "EA" for c in cited):
             return f"none of the rules you cite says {cat}"
-        if set(cited) <= {"A1", "T"} and "A1" in cited:
+        if set(cited) <= {"P1", "A1", "T"} and "P1" in cited:
+            lead = max(seen["P1"]["ways"], key=seen["P1"]["ways"].get)
+            if cat != lead:
+                return f"that repeated amount was for {lead}, not {cat}. Suggest {lead}, or cite what points to your category"
+        elif set(cited) <= {"A1", "T"} and "A1" in cited:
             ways, of = seen["A1"]["ways"], seen["A1"]["of"]
             lead = max(ways, key=ways.get)
             if ways[lead] < HABIT_SHARE * of:
@@ -571,6 +654,8 @@ class Agent:
         """The model's own confidence, capped by what the evidence can carry."""
         if set(cited) <= {"T", "A1"} or args.get("confidence") not in ("high", "medium"):
             return "low"
+        if set(cited) <= {"T", "A1", "P1"}:
+            return "medium"
         rules = [seen[c] for c in cited if seen[c]["kind"] == "learned rule"]
         if rules and all(seen[c]["kind"] in ("learned rule", "statement line", "similar amounts") for c in cited):
             best = max(rules, key=lambda r: r["held"] / max(1, r["cases"]))
@@ -587,7 +672,8 @@ class Agent:
         cats, look = self._categories(row), box.first_look()
         out = {"status": "no_suggestion", "category": None, "category_uid": None, "confidence": None,
                "reason": "It ran out of steps without a supported answer.", "evidence": [], "steps": [{"tool": "first_look", "args": {}, "matches":
-               sum(len(v) for v in look.values() if isinstance(v, list))}],
+               sum(len(v) for v in look.values() if isinstance(v, list))
+               + len((look.get("nearly_identical_past_payments") or {}).get("latest", []))}],
                "model": self.backend.model}
         # The list is in the prompt as well as in the tool's enum: some chat templates drop enums.
         messages = [{"role": "system", "content": SYSTEM.replace("{RULES}", self._learned())
@@ -596,6 +682,7 @@ class Agent:
         # Receipts the model may not pass over in silence: same payee and amount, close in date, not a bank's alert.
         unread = [m["id"] for m in look["receipts_for_this_amount"] if m["names_the_payee"] and not box.seen[m["id"]]["alert"]]
         asked_child = asked_payee = done = False
+        asked_to_stay: set[str] = set()
         children = {c: [k for k in cats if self.parents.get(k) == c] for c in cats}
         for step in range(self.max_steps):
             last = step == self.max_steps - 1
@@ -621,6 +708,12 @@ class Agent:
                         args = json.loads(args)
                     except ValueError:
                         args = {}
+                if name == "no_suggestion" and not last:
+                    ask = self._before_giving_up(box, cats, out["steps"], asked_to_stay)
+                    if ask:
+                        out["steps"].append({"tool": name, "args": {}, "matches": 0, "error": f"asked again: {ask}"})
+                        messages.append({"role": "tool", "tool_name": name, "content": json.dumps({"error": ask}, ensure_ascii=False)})
+                        continue
                 if name == "no_suggestion":
                     out["reason"], done = str(args.get("reason") or "")[:300], True
                     break
@@ -677,8 +770,42 @@ class Agent:
                                  "content": json.dumps(result, ensure_ascii=False)})
             if done:
                 break
+        if self.decider is not None and out["status"] != "error":
+            self._second_opinion(out, row, look, cats)
         out["seconds"] = round(time.time() - t0, 1)
         return out
+
+    def _before_giving_up(self, box: ToolBox, cats: dict, steps: list[dict], asked: set[str]) -> Optional[str]:
+        """What the model has not tried yet when it finds nothing. Each point is made once."""
+        if "search" not in asked and not any(s["tool"] in SEARCHES for s in steps):
+            asked.add("search")
+            return ("you have not searched yet. Search past expenses and emails for the payee first. If that finds nothing but the "
+                    "name says what kind of business it is, suggest the category that fits it, cite T, low confidence")
+        habit = (box.seen.get("A1") or {}).get("ways") or {}
+        lead = max(habit, key=habit.get, default="")
+        if "habit" not in asked and lead in cats and habit[lead] >= HABIT_SHARE * box.seen["A1"]["of"]:
+            asked.add("habit")
+            return (f"of {box.seen['A1']['of']} payments of about this size on this account, {habit[lead]} were {lead}, more than "
+                    f"anything else. If the line is only a person's name, that is the best guess: suggest {lead}, cite A1, low "
+                    "confidence. If the line names a business that does not fit it, finish with no_suggestion again")
+        return None
+
+    def _second_opinion(self, out: dict, row: dict, look: dict, cats: dict[str, str]) -> None:
+        """Ask the decision model, if there is one (core/decide.py). It can lower or confirm the confidence, and
+        offer a guess where the agent has none. It never replaces the agent's answer."""
+        from core.decide import GUESS, SURE, choose
+        about = dict(line[2:].split(" [", 1) for line in self._category_lines(cats).splitlines() if " [" in line)
+        second = choose(self.decider, row, look, {c: about.get(c, "").rstrip("]")[:140] for c in cats})
+        if second is None:
+            return
+        out["second"] = second
+        if out["status"] == "no_suggestion" and second["p"] >= GUESS:
+            text = f'a second model, given only the first look, put {second["category"]} at {second["p"]:.0%}'
+            out.update(status="suggested", category=second["category"], category_uid=cats[second["category"]], confidence="low",
+                       reason=f"Only a guess: the agent found no evidence ({out['reason'][:160]})",
+                       evidence=[{"id": "D1", "kind": "second opinion", "text": text}])
+        elif out["status"] == "suggested" and second["category"] != out["category"] and second["p"] >= SURE:
+            out["confidence"] = "low"
 
 
 # ---------------------------------------------------------------------------
@@ -742,7 +869,8 @@ def run_agent(run_dir: Path, backend=None, history: Optional[list[dict]] = None,
         from core.rulebook import Rulebook
         book = Rulebook(DEFAULT_RULEBOOK)
         report["rules"], report["lessons"] = len(book.rules), len(book.lessons)
-    agent = Agent(backend, history, signals, rows, book=book)
+    from core.decide import get_decision_model
+    agent = Agent(backend, history, signals, rows, book=book, decider=get_decision_model())
     for r in todo:
         r["agent"] = agent.investigate(r)
         report[r["agent"]["status"]] += 1

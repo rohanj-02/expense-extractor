@@ -143,6 +143,19 @@ closest past expenses, and, when the line shows a well-known company's legal nam
 because a driver or a stall is paid under a private name and nothing else can explain it. Often that is enough
 to answer at once.
 
+Two more things are looked up in code, because they are what a person would remember first:
+
+- **Nearly identical payments:** the same statement line, almost letter for letter, for about the same amount. They are shown
+  only if the latest six were all filed one way.
+- **An amount that keeps coming back:** an unusual amount paid on at least three different days, on any account, and mostly
+  for one thing. It explains a set lunch that suddenly shows up under a catering company's legal name. If it only ever
+  happened on working days, it is not used for a weekend.
+
+**What counts as noise.** Banks end a line with a city and a state. Left in, every payee in one city looks alike, so those words
+are ignored when past expenses are searched. A city glued to the name is kept: it can tell two uses of one merchant apart. A past row that contradicts at least four nearly identical
+ones, before and after it, is treated as a slip and not shown as an example (`core/clean.py`). It stays in the data, and rows
+being filed or scored are never dropped.
+
 A category's name rarely says what you use it for, so the list in the prompt shows, for each one, how often and
 how recently you used it and the words that mark it in your own history. The model sees recent use because
 people change how they file.
@@ -179,21 +192,26 @@ The model is not trusted to follow rules. The code enforces them:
 | Honest confidence | Capped at low when it cites only the statement line, at medium when the cited past expenses disagree |
 | Closed set | The category must be one used before for that kind of row (income or expense) |
 | Hostile emails are harmless | Tools only read local files. Nothing sends, writes or fetches, so instructions hidden in an email have nothing to act with, and the UI escapes all text |
+| It looks before it gives up | "No suggestion" before any search is sent back once. So is giving up on a private name when most payments of that size were for one thing |
 | Bounded | At most 6 model turns per row; the last one offers only the two finishing tools |
-
-**Agent-first mode.** With `CATEGORIZER=rules` only the fixed keyword rules run before the agent. Everything the cascade
-learns from past decisions (aliases, memories, nearest neighbours) is switched off, and the agent reads the same decisions
-itself. It is slower, since most rows then need the model.
 
 **The rulebook.** `make learn` has a model (`LEARNER_MODEL`, the agent's own by default) read the labelled history and write
 rules: words on the line, optionally an account and an amount range, and a category. The learner proposes and code decides.
-A rule is saved only if it held at least 70% of the time on at least three recent rows, so a rule can replace an old way of
-filing. Run it again after signing off a statement: each rule's record is updated with what you approved, rules that were
+A rule is about something that keeps happening: it is saved only if it held at least 70% of the time, on at least four recent
+payments from three different days, so nothing is learned from a single row and a rule can still replace an old way of filing.
+Besides words, a rule can be a fixed set of amounts and can apply only on working days. The learner starts from a page of
+regular payments that code finds: what repeats, on which days, how often, and whose email comes with it. Run it again after signing off a statement: each rule's record is updated with what you approved, rules that were
 wrong more often than right lately are retired, and the learner sees the agent's mistakes. Rules reach the agent as evidence
 with ids (`R1`), next to its own searches, and it may leave notes for the learner. `eval/walk_forward.py` measures all this
 month by month. Without `data/rulebook.json` the agent works as described above.
 
-It is off in the daily loop by default because it takes seconds per row. Press **Investigate uncertain** in
+**A second opinion.** Decision models (the "Jev" kind) write no text. They read a situation and a list of options once and give
+each option a probability. With `DECISION_MODEL` set, one of them sees the agent's first look and answers too
+(`core/decide.py`; `make decision-model` prepares a small one). It cannot search, so it never overrules the agent. It adds a
+probability that can be checked: its answer is shown next to the suggestion, a sure disagreement lowers the confidence, and
+when the agent finds nothing its best option is offered as a guess, marked as one.
+
+The agent is off in the daily loop by default because it takes seconds per row. Press **Investigate uncertain** in
 the UI, run `make agent RUN=<id>`, or set `PIPELINE_AGENT=1`. Results on real data are in the
 [README](../README.md#does-it-work-on-real-data).
 

@@ -13,7 +13,7 @@ PORT ?= 5001
 RUN_ARG = $(if $(RUN),--run $(RUN),)
 
 .DEFAULT_GOAL := help
-.PHONY: help setup demo demo-run demo-ui demo-record benchmark benchmark-live test agent learn agent-dev agent-eval samples privacy-check \
+.PHONY: help setup demo demo-run demo-ui demo-record benchmark benchmark-live test agent learn decision-model agent-dev agent-eval samples privacy-check \
         auth introspect golden memory eval ingest extract match categorize stage commit \
         signoff review autopilot clean
 
@@ -34,6 +34,7 @@ help:
 	@echo "  make signoff        sign-off UI: review, approve, commit"
 	@echo "  make agent RUN=id   let the local agent investigate a run's uncertain rows"
 	@echo "  make learn          write or revise the agent's rulebook from what you signed off"
+	@echo "  make decision-model prepare the optional second opinion (4.4 GB download)"
 	@echo "  make agent-dev      compare agent models on folds of your training rows (MODELS=a,b)"
 	@echo "  make agent-eval     score the agent once on the sealed holdout"
 	@echo ""
@@ -124,6 +125,14 @@ agent:
 # The learner writes rules for the agent (core/rulebook.py). Run it after signing off a statement.
 learn:
 	$(OWN) -m core.rulebook
+
+# An optional second opinion with real probabilities (core/decide.py). The model is a 4.4 GB download; Ollama's
+# default limit of 2,048 tokens is too short for the evidence, so this makes a copy with a longer one.
+decision-model:
+	ollama pull tev1:4b
+	printf 'FROM tev1:4b\nPARAMETER num_ctx 8192\n' > .decision-model.tmp
+	ollama create tev1-8k -f .decision-model.tmp; rm -f .decision-model.tmp
+	@echo "Now run: DECISION_MODEL=tev1-8k make agent"
 
 agent-dev:
 	$(OWN) eval/run_agent_eval.py --dev $(if $(MODELS),--model $(MODELS),)

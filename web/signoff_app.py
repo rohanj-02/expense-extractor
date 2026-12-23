@@ -289,6 +289,11 @@ def _render_agent(r: dict) -> str:
     trail = (f'<details><summary>{len(steps)} step{"" if len(steps) == 1 else "s"} · '
              f'{html.escape(str(a.get("model") or ""))}</summary><ol>{"".join(map(step, steps))}</ol></details>')
     reason = f'<div class="areason">{html.escape(str(a.get("reason") or ""))}</div>'
+    second = a.get("second") or {}
+    if second and not any(e.get("id") == "D1" for e in a.get("evidence") or []):
+        same = second.get("category") == a.get("category")
+        reason += (f'<div class="areason">Second model: {"the same" if same else html.escape(str(second.get("category")))}, '
+                   f'{float(second.get("p") or 0):.0%} sure</div>')
     if a.get("status") != "suggested":
         head = "Agent failed" if a.get("status") == "error" else "Agent: no suggestion"
         return f'<div class="agent none"><b>{head}</b>{reason}{trail}</div>'
