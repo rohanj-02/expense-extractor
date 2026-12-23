@@ -250,6 +250,25 @@ this table.
   category a probability. Alone it gets 77% (146 of 189) of the fold rows and 65% (104 of 161) month by month. When it is at
   least 95% sure, it was right 96% of the time in both tests (111 of 116, and 74 of 77). So it is used for confidence, not
   to overrule the agent. `nimble:9b` was no better on the folds (146 of 189).
+- **Fast classifiers do not replace the agent.** Each of these answers a row once, without searching. The last two columns
+  use one as a first pass: it keeps the rows it is at least 95% sure of and the agent does the rest. That cut-off was
+  fixed beforehand. The agent here has no rulebook.
+
+  | Classifier | Folds, 189 | Month by month, 161 | Holdout, 44 | As a first pass, folds | As a first pass, months |
+  |---|---|---|---|---|---|
+  | None, the agent files every row it is asked about | 86% (162) | 75% (121) | 77% (34) | | |
+  | Perplexity Decider Flash v1.3, 4B, not trained further | 79% (150) | 68% (109) | 73% (32) | 162, keeps 128 rows | 123, keeps 90 rows |
+  | MiniLM, 22M parameters, fine-tuned on the past expenses | 75% (142) | 58% (93) | 73% (32) | 160, keeps 92 rows | 124, keeps 45 rows |
+  | Logistic regression on words and letters | 73% (138) | 54% (87) | 70% (31) | 163, keeps 82 rows | 122, keeps 35 rows |
+
+  A first pass changes the score by at most three rows, which is noise. What it saves is work: the regression costs nothing
+  to run and spares the agent 43% of the fold rows and 22% month by month. Decider spares more, but on a Mac it runs on
+  slow fallback code, at 5 to 6 seconds a row, so it saves no time here. The holdout was scored three more times for this
+  table.
+- **There is little to fine-tune on.** The history has 2,458 labelled expenses in 58 categories, and 25 of those have fewer
+  than ten. The regression got 4 of the 14 fold rows right whose category had fewer than ten examples, against 76 of 100
+  where it had at least fifty. More history helps, but less each time: a quarter, half, three quarters and all of it gave
+  about 112, 125, 134 and 138 of 189.
 - **Voting is not worth it.** The best vote of three models got 166 of 189 fold rows, against 164 for the best one alone,
   for three times the work. On 19 rows, all five models are wrong.
 
