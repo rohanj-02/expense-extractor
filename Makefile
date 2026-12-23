@@ -121,7 +121,7 @@ autopilot:
 agent:
 	$(OWN) -m core.agent $(RUN_ARG)
 
-# The learner writes rules and lessons for the agent (core/rulebook.py). Run it after signing off a statement.
+# The learner writes rules for the agent (core/rulebook.py). Run it after signing off a statement.
 learn:
 	$(OWN) -m core.rulebook
 

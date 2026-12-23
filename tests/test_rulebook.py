@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from core.agent import Agent, ToolBox
-from core.rulebook import Learner, Rulebook, account_names
+from core.rulebook import _learner_tools, Learner, Rulebook, account_names
 
 TODAY, ACC = "2026-07-01", {"A": "acct1"}
 CATS = ["Movies", "Cab", "Transport"]
@@ -85,18 +85,26 @@ def test_lessons_reach_the_classifier_and_must_not_cost_accuracy():
     for answers, kept in ((["Movies"], [lesson]), (["Cab"], [lesson])):
         book = Rulebook()
         model = Script(call("save_lesson", lesson=lesson), call("finish"))
-        said = Learner(model, book).revise(HISTORY, TODAY, [row], ACC, refile=lambda rows: answers)
+        said = Learner(model, book, lessons=True).revise(HISTORY, TODAY, [row], ACC, refile=lambda rows: answers)
         assert [x["text"] for x in book.lessons] == kept and "replay" in said["check"]
     assert "MISTAKE: the classifier said Cab, because: it looked like a ride" in model.seen[0][1]["content"]
     book = Rulebook()
     was_right = {**row, "answer": "Movies"}
-    Learner(Script(call("save_lesson", lesson=lesson), call("finish")), book).revise(
+    Learner(Script(call("save_lesson", lesson=lesson), call("finish")), book, lessons=True).revise(
         HISTORY, TODAY, [was_right], ACC, refile=lambda rows: ["Cab"])
     assert book.lessons == []                                                 # it made things worse
     book.learn(lesson)
     model = Script(call("no_suggestion", reason="r"))
     Agent(model, HISTORY, [], [ROW], book=book).investigate(ROW)
     assert lesson in model.seen[0][0]["content"]
+
+
+def test_without_lessons_the_learner_only_writes_tested_rules():
+    row = {**ROW, "answer": "Cab", "truth": "Movies", "why": "it looked like a ride"}
+    book, model = Rulebook(), Script(call("finish"))
+    said = Learner(model, book).revise(HISTORY, TODAY, [row], ACC, refile=lambda rows: 1 / 0)      # never filed again
+    assert said["check"] == "" and book.lessons == []
+    assert "save_lesson" not in str(_learner_tools()) and "esson" not in model.seen[0][1]["content"]
 
 
 def test_lessons_are_limited_and_can_be_replaced():
@@ -121,7 +129,7 @@ def test_learning_from_signed_off_statements_uses_each_row_once(tmp_path):
     book.propose({"words": ["kestrel"], "category": "Movies"}, HISTORY, "2026-07-01", ["Movies"], {})
     right = call("suggest_category", category="Movies", confidence="high", reason="r", evidence=["H1"])
     student = Script(lesson, call("finish"))
-    out = learn(book, student, Script(right), HISTORY, [], tmp_path / "runs", [], "2026-07-05")
+    out = learn(book, student, Script(right), HISTORY, [], tmp_path / "runs", [], "2026-07-05", lessons=True)
     assert "MISTAKE: the classifier said Cab" in student.seen[0][1]["content"]
     assert (out["new_rows"], out["lessons"], out["revised"]["check"]) == (1, 1, "replay 0 -> 1 of 1")
     again = Rulebook(tmp_path / "rulebook.json")

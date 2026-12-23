@@ -21,14 +21,16 @@ The learner proposes, code disposes. Every rule is tested on the whole history b
   - After each signed-off month the record is updated. A rule that was wrong more often than right
     in its last LAST_CASES uses is retired: this is how the book follows a change of habits.
 
-The learner also writes lessons: short advice drawn from the classifier's own mistakes ("cafés and tea
-shops are Eating out, also ones never seen before"). Words cannot test a lesson, so it is tested by
-use: the classifier files the month again with the new lessons, and they stay only if it does no
-worse than before (Learner.revise, `refile`).
+Lessons are an experiment, off by default (`lessons=True`, LEARNER_LESSONS=1): short advice drawn from the
+classifier's own mistakes. Unlike a rule, a lesson cannot be tested on past rows. The classifier files the
+month again with it, and it stays only if that does no worse, but the lesson was written from the same
+month's answers, so this check is weak. Advice drawn from one odd row then misfiles later ones: on real data
+lessons made the next months worse (README).
 """
 from __future__ import annotations
 
 import json
+import os
 import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -39,7 +41,7 @@ from typing import Optional
 from core.agent import _days_apart, _plain, _same_token, _tokens, flow
 from core.legal_names import brand_for
 
-MIN_CASES = 2
+MIN_CASES = 3
 MIN_SHARE = 0.7
 RECENT_DAYS = 365
 TEST_CASES = 12
@@ -193,9 +195,13 @@ Categories (use a name exactly):
 """
 
 
-REVISE = """Now improve the classifier for the coming months:
-1. Rules for merchants and habits that are new, and fix or drop rules that led to mistakes.
-2. Lessons, with save_lesson. For each mistake ask what general advice would have prevented it: what a category means to this \
+REVISE = """Now improve the classifier for the coming months: write rules for merchants and habits that are new, and fix or \
+drop rules that led to mistakes. One odd row is not a pattern."""
+
+
+REVISE_LESSONS = """
+
+Also write lessons, with save_lesson. For each mistake ask what general advice would have prevented it: what a category means to this \
 person, how they file a KIND of merchant (also ones not seen yet), which evidence misled the classifier and what should have \
 counted instead. Write advice that will help on other lines, not an exception for one line. If the mistake could not have been \
 avoided from what was known, write nothing. Merge a lesson with an older one if they overlap (replaces)."""
@@ -225,8 +231,8 @@ def _learner_tools(lessons: bool = False) -> list[dict]:
 
 
 class Learner:
-    def __init__(self, backend, book: Rulebook, verbose: bool = False, jobs: int = 1):
-        self.backend, self.book, self.verbose, self.jobs = backend, book, verbose, jobs
+    def __init__(self, backend, book: Rulebook, verbose: bool = False, jobs: int = 1, lessons: bool = False):
+        self.backend, self.book, self.verbose, self.jobs, self.lessons = backend, book, verbose, jobs, lessons
         self._lock = threading.Lock()
 
     def study(self, history: list[dict], today: str, lines: list[dict], accounts: dict[str, str]) -> int:
@@ -246,7 +252,7 @@ class Learner:
     def revise(self, history: list[dict], today: str, scored: list[dict], accounts: dict[str, str], refile=None) -> dict:
         """A month was signed off: `scored` rows carry the classifier's `answer` and the person's `truth`.
         `refile(rows)` has the classifier file rows again and returns its answers; with it, new lessons
-        are kept only if they do not cost accuracy on this month."""
+        (if they are on) are kept only if they do not cost accuracy on this month."""
         self._setup(history, today, accounts)
         gone = self.book.feedback(scored)
         before = {r["id"] for r in self.book.rules}
@@ -258,7 +264,8 @@ class Learner:
         self._session("The person signed off a new month. Lines and how they filed them (date | line | account | amount | "
                       f"category):\n{rows}\n\n" + (f"Notes the classifier left:\n{notes}\n\n" if notes else "")
                       + (f"Retired, because they stopped holding: {', '.join(gone)}\n\n" if gone else "")
-                      + f"Lessons the classifier has now:\n{lessons}\n\n" + REVISE, lessons=True)
+                      + (f"Lessons the classifier has now:\n{lessons}\n\n" if self.lessons else "")
+                      + REVISE + (REVISE_LESSONS if self.lessons else ""), lessons=self.lessons)
         self.book.notes, verdict = [], ""
         if refile and self.book.lessons != old:
             was = sum(r["answer"] == r["truth"] for r in scored)
@@ -386,12 +393,12 @@ def signed_off(runs_dir: Path, skip: set[str]) -> list[dict]:
 
 
 def learn(book: Rulebook, learner, classifier, history: list[dict], lines: list[dict], runs_dir: Path,
-          emails: list[dict], today: str) -> dict:
+          emails: list[dict], today: str, lessons: bool = False) -> dict:
     """Write the first rulebook from the past, or revise it with the rows signed off since."""
     from core.agent import Agent, approved_decisions
     known = {h.get("zuid") for h in history}
     history = history + [d for d in approved_decisions(runs_dir) if d["zuid"] not in known]
-    accounts, student = account_names(history), Learner(learner, book)
+    accounts, student = account_names(history), Learner(learner, book, lessons=lessons)
     report: dict = {}
     if not book.rules:
         report["studied"] = student.study(history, today, lines, accounts)
@@ -421,7 +428,8 @@ def main() -> None:
     book = Rulebook(DEFAULT_RULEBOOK)
     lines = [r for r in _jsonl(PROJECT_ROOT / "data" / "golden" / "statement_train.jsonl") if r.get("category")]
     print(json.dumps(learn(book, learner, classifier, _jsonl(DEFAULT_TRAIN_PATH), lines, PROJECT_ROOT / "data" / "runs",
-                           load_email_signals(), date.today().isoformat()), indent=2, ensure_ascii=False))
+                           load_email_signals(), date.today().isoformat(),
+                           lessons=os.environ.get("LEARNER_LESSONS") == "1"), indent=2, ensure_ascii=False))
     print("\n".join([*(f"{r['id']}: {book.describe(r)}" for r in book.rules), *(f"{x['id']}: {x['text']}" for x in book.lessons)]))
 
 

@@ -5,7 +5,7 @@ and learn again from each month the person signs off.
   1. Everything after --until is hidden: history, statement lines, memories.
   2. The learner (core/rulebook.py) reads the past and writes a rulebook. With --practice N the
      classifier first files the last N months before the date blind, and the learner writes rules
-     and lessons from its mistakes.
+     from its mistakes (and, with --lessons, free-text advice).
   3. The classifier (core/agent.py) files every line of the next month. No keyword rules, no
      cascade: it has the rulebook, past expenses, emails and nearby transactions.
   4. The month is scored. Only then are its true labels added to the history, and the learner
@@ -15,7 +15,7 @@ Compared, on the same lines and the same knowledge at each point:
   keyword rules   the fixed rules in config/rules.yaml, which never learn
   cascade         the whole non-LLM categorizer, retrained before each month
 
-    python eval/walk_forward.py --until 2025-09-30 --months 3 --model gpt-oss:20b --learner gpt-oss:20b
+    python eval/walk_forward.py --until 2025-09-30 --months 3 --model qwen3.6 --learner muse-glimmer-1.5:30b
 
 --no-book leaves the learner out; --frozen never reveals a month (what drift costs).
 The sealed holdout is not used: its rows are removed from the training files when those are built.
@@ -62,7 +62,7 @@ def baselines(month: str, stmt: list[dict]) -> dict[str, tuple[str, str]]:
 
 
 def walk(classifier, learner, until: str, months: int, frozen: bool = False, book_path: Path | None = None,
-         limit: int | None = None, jobs: int = 1, practice: int = 0) -> list[dict]:
+         limit: int | None = None, jobs: int = 1, practice: int = 0, lessons: bool = False) -> list[dict]:
     from core.agent import Agent
     from core.enrich import load_email_signals
     from core.rulebook import Learner, Rulebook, account_names
@@ -76,7 +76,7 @@ def walk(classifier, learner, until: str, months: int, frozen: bool = False, boo
     book = student = None
     if learner is not None:
         book = Rulebook(book_path)
-        student = Learner(learner, book, verbose=True, jobs=jobs)
+        student = Learner(learner, book, verbose=True, jobs=jobs, lessons=lessons)
         if not book.rules:
             t0 = time.time()
             student.study(history, first, [r for r in stmt if r["date_iso"] < first], accounts)
@@ -142,6 +142,7 @@ def main() -> None:
     ap.add_argument("--frozen", action="store_true")
     ap.add_argument("--limit", type=int, help="rows per month")
     ap.add_argument("--practice", type=int, default=0, help="months before --until to practise on")
+    ap.add_argument("--lessons", action="store_true", help="let the learner also write free-text advice")
     ap.add_argument("--jobs", type=int, default=1, help="rows filed at the same time, if the model server can")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
@@ -149,7 +150,8 @@ def main() -> None:
                                                  max_tokens=12000, context=32768)
     book = args.out.with_suffix(".book.json")
     book.unlink(missing_ok=True)
-    rows = walk(OllamaChat(args.model, think=args.think), learner, args.until, args.months, args.frozen, book, args.limit, args.jobs, args.practice)
+    rows = walk(OllamaChat(args.model, think=args.think), learner, args.until, args.months, args.frozen, book, args.limit, args.jobs, args.practice,
+                args.lessons)
     args.out.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
     report(rows, "all")
 
