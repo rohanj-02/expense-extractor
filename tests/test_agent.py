@@ -418,6 +418,20 @@ def test_a_payment_gateway_is_not_a_merchant():
     assert ToolBox({**ROW, "descriptor": "RAZ*KESTREL"}, past, [], []).first_look()["closest_past_expenses"] == []
 
 
+def test_rules_only_mode_leaves_everything_learned_to_the_agent(tmp_path, monkeypatch):
+    from core.categorize import Categorizer
+    from core.memory import normalize
+    memory = tmp_path / "memory.json"
+    memory.write_text(json.dumps({"descriptor_to_category": {
+        normalize("POS KESTREL 9"): {"category": "Movies", "category_uid": "U-MOV", "count": 3}}, "alias_to_category": {}}))
+    def guess(**kw):
+        return Categorizer(memory_path=memory, train_path=tmp_path / "none.jsonl", cache_dir=tmp_path, enable_llm=False,
+                           **kw).classify("POS KESTREL 9")["category"]
+    assert (guess(), guess(learned=False)) == ("Movies", "Uncategorized")
+    monkeypatch.setenv("CATEGORIZER", "rules")
+    assert guess() == "Uncategorized"
+
+
 def test_a_receipt_that_does_not_name_the_payee_is_questioned_once():
     mail = {"message_id": "M9", "date_iso": ROW["date_iso"], "from_addr": "orders@foodapp.example", "subject": "Your order",
             "amounts": [ROW["amount"]], "_full_text": f"Total {ROW['amount']}"}

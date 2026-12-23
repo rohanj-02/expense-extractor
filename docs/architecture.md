@@ -185,6 +185,13 @@ It is off in the daily loop by default because it takes seconds per row. Press *
 the UI, run `make agent RUN=<id>`, or set `PIPELINE_AGENT=1`. Results on real data are in the
 [README](../README.md#does-it-work-on-real-data).
 
+### Agent-first mode
+
+`CATEGORIZER=rules` switches off everything the cascade learns from past decisions: aliases, both memories and
+nearest neighbours. Only the fixed keyword rules and transfer routing still run first; every other row is unknown, so it goes
+to the agent, which reads the same past decisions through its own searches. It is slower, because most rows need the
+model, and it replaces five hand-built layers with one loop. Without a model, those rows stay unknown for you to tag.
+
 ## Data artifacts
 
 Every stage reads files and writes files; there is no shared mutable state.

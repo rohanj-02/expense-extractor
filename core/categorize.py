@@ -521,7 +521,14 @@ class Categorizer:
         train_path: Path = DEFAULT_TRAIN_PATH,
         cache_dir: Path = CACHE_DIR,
         enable_llm: bool = True,
+        learned: Optional[bool] = None,
     ):
+        """`learned=False` (or CATEGORIZER=rules) keeps only the fixed keyword rules. Everything the
+        cascade learns from past decisions (aliases, memories, kNN) is then left to the agent, which
+        reads the same decisions itself (core/agent.py)."""
+        if learned is None:
+            learned = os.environ.get("CATEGORIZER", "full").strip().lower() != "rules"
+        self._learned = learned
         self._memory = load_memory(memory_path)
         self._desc_map: dict = self._memory.get("descriptor_to_category", {})
         self._alias_map: dict = self._memory.get("alias_to_category", {})
@@ -582,7 +589,7 @@ class Categorizer:
         # Your hand-vouched domain knowledge for cryptic bank tokens — checked
         # FIRST so you always keep final say over any merchant's category.
         # ---------------------------------------------------------------
-        alias_result = self._aliases.classify(descriptor)
+        alias_result = self._aliases.classify(descriptor) if self._learned else None
         if alias_result:
             alias_result["tier_abc"] = "A"
             return alias_result
@@ -597,6 +604,9 @@ class Categorizer:
             abc = _tier_abc("rules", rules_result["confidence"])
             rules_result["tier_abc"] = abc
             return rules_result
+
+        if not self._learned:
+            return self._no_match()
 
         # ---------------------------------------------------------------
         # Tier 2a: exact descriptor memory match
@@ -670,6 +680,10 @@ class Categorizer:
         # ---------------------------------------------------------------
         # No match
         # ---------------------------------------------------------------
+        return self._no_match()
+
+    @staticmethod
+    def _no_match() -> dict:
         return {
             "category": "Uncategorized",
             "category_uid": None,
