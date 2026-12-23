@@ -32,7 +32,7 @@ you need no model; to watch the agent run live on Ollama, use `DEMO_AGENT_LIVE=1
 
 In the UI you can open a statement, change categories, approve or reject rows, and commit. Commit writes to
 a *copy* of the database plus a CSV import file. You can also upload the sample PDFs yourself (the savings
-statement's password is `demo1234`). `make demo-ui` reopens the UI later; `make test` runs the 136 tests.
+statement's password is `demo1234`). `make demo-ui` reopens the UI later; `make test` runs the 137 tests.
 
 ## The problem
 
@@ -229,7 +229,7 @@ app's SQLite backup, whose hand-categorized history is both the pattern memory a
 ## Development
 
 ```bash
-make test           # 136 tests, synthetic data only
+make test           # 137 tests, synthetic data only
 make benchmark      # score the agent on the synthetic benchmark (recorded turns)
 make demo-record    # re-record the demo's agent turns with a live local model
 make samples        # regenerate tests/fixtures and demo/sample_data (byte-identical)

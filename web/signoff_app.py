@@ -47,7 +47,7 @@ PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 RUNS_DIR = PROJECT_ROOT / "data" / "runs"
 
-_STATE: dict = {"run_dir": None, "categories": [], "report": None}
+_STATE: dict = {"categories": []}     # shared by every request, so never "the open statement": pages name theirs
 
 
 # ---------------------------------------------------------------------------
@@ -150,13 +150,9 @@ def _run_report(run_dir: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"file": run_dir.name}
 
 
-def _open_run(run_id: str) -> bool:
-    run_dir = RUNS_DIR / Path(run_id).name          # no path traversal
-    if not (run_dir / "staged.jsonl").exists():
-        return False
-    _STATE["run_dir"] = run_dir
-    _STATE["report"] = _run_report(run_dir)
-    return True
+def _find_run(run_id) -> Optional[Path]:
+    run_dir = RUNS_DIR / Path(str(run_id or "")).name          # no path traversal
+    return run_dir if (run_dir / "staged.jsonl").exists() else None
 
 
 def _pct(x) -> str:
@@ -306,7 +302,7 @@ def _render_agent(r: dict) -> str:
 def _render_review(run_dir: Path) -> str:
     from core.agent import needs_agent
     staged = _load_staged(run_dir)
-    rep = _STATE.get("report") or {}
+    rep = _run_report(run_dir)
     n = len(staged)
     n_new = sum(1 for r in staged if not r.get("already_in_mm"))
     n_mm = sum(1 for r in staged if r.get("already_in_mm"))
@@ -363,6 +359,7 @@ def _render_review(run_dir: Path) -> str:
             .replace("{{NEMAIL}}", str(n_email)).replace("{{NA}}", str(n_a))
             .replace("{{NAGENT}}", str(sum((r.get("agent") or {}).get("status") == "suggested" for r in staged)))
             .replace("{{INVESTIGATE}}", _investigate_button(sum(map(needs_agent, staged))))
+            .replace("{{RUN_JS}}", json.dumps(run_dir.name).replace("<", "\\u003c"))
             .replace("{{RUN}}", html.escape(run_dir.name))
             .replace("{{ROWS}}", table))
 
@@ -505,6 +502,7 @@ _REVIEW_PAGE = """<!doctype html><html><head><meta charset="utf-8">
  <tbody>{{ROWS}}</tbody>
 </table>
 <script>
+const RUN={{RUN_JS}};
 function setDecision(btn,val){let tr=btn.closest('tr');tr.dataset.decision=val;
   tr.classList.remove('approved','rejected');tr.classList.add(val);
   tr.querySelector('.state').textContent=val;}
@@ -533,10 +531,12 @@ function collect(){let d={};document.querySelectorAll('tr.row').forEach(tr=>{
   if(cmt)o.comment=cmt;d[z]=o;});
   return d;}
 async function post(url){let r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({decisions:collect()})});return r.json();}
+  body:JSON.stringify({run:RUN,decisions:collect()})});return r.json();}
 function flash(t,ok){let m=document.getElementById('msg');m.textContent=t;
   m.style.background=ok?'#e9f6ec':'#fff8c5';}
-async function save(){let j=await post('/save');flash('Saved '+j.saved+' decisions',true);}
+async function save(){let j=await post('/save');
+  if(j.error){flash('Error: '+j.error,false);return;}
+  flash('Saved '+j.saved+' decisions',true);}
 async function commit(){let u=untaggedApproved();
   let m='Commit approved rows to a COPY of the MM DB + CSV? (already-in-MM rows are auto-skipped)';
   if(u)m=u+' approved row(s) are still UNKNOWN (no category) and will be SKIPPED. Continue?';
@@ -597,7 +597,11 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_body()
         return json.loads(body.decode("utf-8")) if body else {}
 
-    def _save_decisions(self, payload: dict) -> int:
+    def _save_decisions(self, payload: dict) -> tuple[Path, int]:
+        """Save to the run the page names, and return that run. No fallback: a guess could hit another statement."""
+        run_dir = _find_run(payload.get("run"))
+        if run_dir is None:
+            raise ValueError("this page does not match a statement. Reload it and try again.")
         decisions = payload.get("decisions", {})
         clean = {}
         for z, d in decisions.items():
@@ -610,9 +614,9 @@ class Handler(BaseHTTPRequestHandler):
                 if d.get("comment"):
                     entry["comment"] = d["comment"]
                 clean[z] = entry
-        (_STATE["run_dir"] / "decisions.json").write_text(
+        (run_dir / "decisions.json").write_text(
             json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
-        return len(clean)
+        return run_dir, len(clean)
 
     # ---- GET ----
     def do_GET(self):
@@ -620,8 +624,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/new"):
             self._send(200, _render_home())
         elif path.startswith("/run/"):
-            if _open_run(path[len("/run/"):]):
-                self._send(200, _render_review(_STATE["run_dir"]))
+            run_dir = _find_run(path[len("/run/"):])
+            if run_dir:
+                self._send(200, _render_review(run_dir))
             else:
                 self._redirect("/")
         elif path.startswith("/file/"):
@@ -647,19 +652,19 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/upload":
                 self._handle_upload()
             elif path == "/save":
-                n = self._save_decisions(self._read_json())
+                _, n = self._save_decisions(self._read_json())
                 self._send(200, json.dumps({"saved": n}), "application/json")
             elif path == "/agent":
-                self._save_decisions(self._read_json())
+                run_dir, _ = self._save_decisions(self._read_json())
                 from core.agent import run_agent
-                rep = run_agent(_STATE["run_dir"])
+                rep = run_agent(run_dir)
                 if rep["status"] == "unavailable":
                     rep["error"] = "no local model. Start Ollama and check AGENT_MODEL (see README)."
                 self._send(200, json.dumps(rep), "application/json")
             elif path == "/commit":
-                self._save_decisions(self._read_json())
+                run_dir, _ = self._save_decisions(self._read_json())
                 from core.commit import run_commit
-                summary = run_commit(_STATE["run_dir"])
+                summary = run_commit(run_dir)
                 self._send(200, json.dumps(summary), "application/json")
             else:
                 self._send(404, json.dumps({"error": "not found"}), "application/json")
@@ -689,8 +694,6 @@ class Handler(BaseHTTPRequestHandler):
         if report.get("error"):
             self._send(200, _render_upload(f"Could not process “{filename}”: {report['error']}"))
             return
-        _STATE["run_dir"] = run_dir
-        _STATE["report"] = report
         self._redirect(f"/run/{run_id}")
 
     def log_message(self, *args):

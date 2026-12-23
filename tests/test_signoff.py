@@ -65,7 +65,7 @@ def test_parse_single_statement_encrypted_savings_pdf():
 def test_render_review_shows_line_category_and_email(tmp_path):
     import web.signoff_app as S
     S._STATE["categories"] = [{"uid": "C1", "name": "Streaming", "parent": "Bills"}]
-    S._STATE["report"] = {"file": "april.pdf", "account": "Test Card"}
+    (tmp_path / "report.json").write_text(json.dumps({"file": "april.pdf", "account": "Test Card"}))
     staged = [{
         "zuid": "Z1", "date_iso": "2025-01-02", "amount": 499.0, "type": "expense",
         "account": "Test Card", "descriptor": "CARD STREAMFLIX OLDTOWN 8801", "predicted_category": "Streaming",
@@ -85,7 +85,7 @@ def test_render_review_shows_line_category_and_email(tmp_path):
 def test_render_review_unknown_gets_blank_picker(tmp_path):
     import web.signoff_app as S
     S._STATE["categories"] = [{"uid": "C1", "name": "Groceries", "parent": ""}]
-    S._STATE["report"] = {"file": "x.pdf", "account": "Demo Savings"}
+    (tmp_path / "report.json").write_text(json.dumps({"file": "x.pdf", "account": "Demo Savings"}))
     staged = [{
         "zuid": "U1", "date_iso": "2025-03-01", "amount": 70.0, "type": "expense", "account": "Demo Savings",
         "descriptor": "UPIOUT/1/9000000000-2@axl/Sent", "predicted_category": "Uncategorized",
@@ -103,7 +103,7 @@ def test_render_review_shows_feedback_flags(tmp_path):
     """Each row should render clickable feedback flag chips."""
     import web.signoff_app as S
     S._STATE["categories"] = [{"uid": "C1", "name": "Food", "parent": ""}]
-    S._STATE["report"] = {"file": "may.pdf", "account": "Demo Card"}
+    (tmp_path / "report.json").write_text(json.dumps({"file": "may.pdf", "account": "Demo Card"}))
     staged = [{
         "zuid": "F1", "date_iso": "2025-05-10", "amount": 150.0, "type": "expense", "account": "Demo Card",
         "descriptor": "UPI QUICKBITE NORTHGATE 5521", "predicted_category": "Food",
@@ -126,7 +126,7 @@ def test_feedback_flags_restored_from_decisions(tmp_path):
     """Saved flags should render as pre-selected (class='on') on reload."""
     import web.signoff_app as S
     S._STATE["categories"] = [{"uid": "C1", "name": "Food", "parent": ""}]
-    S._STATE["report"] = {"file": "may.pdf", "account": "Demo Card"}
+    (tmp_path / "report.json").write_text(json.dumps({"file": "may.pdf", "account": "Demo Card"}))
     staged = [{
         "zuid": "F2", "date_iso": "2025-05-11", "amount": 200.0, "type": "expense", "account": "Demo Card",
         "descriptor": "ZOMATO", "predicted_category": "Food",
@@ -151,3 +151,53 @@ def test_feedback_flags_restored_from_decisions(tmp_path):
     assert 'flag on" data-flag="wrong_category"' not in out
     # Free-text note should be restored
     assert "this email was for a different order" in out
+
+
+def test_two_statements_open_at_once_save_and_commit_to_their_own_run(tmp_path, monkeypatch):
+    """Each page names its run: opening a second statement must not redirect the first one's Save or Commit."""
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    import core.agent
+    import core.commit
+    import web.signoff_app as S
+    monkeypatch.setattr(S, "RUNS_DIR", tmp_path)
+    monkeypatch.setitem(S._STATE, "categories", [{"uid": "C1", "name": "Food", "parent": ""}])
+    used = []
+    monkeypatch.setattr(core.commit, "run_commit", lambda d: used.append(("commit", d.name)) or {"db_inserted": 1})
+    monkeypatch.setattr(core.agent, "run_agent", lambda d: used.append(("agent", d.name)) or {"status": "ok"})
+    for run in ("card", "savings"):
+        (tmp_path / run).mkdir()
+        (tmp_path / run / "report.json").write_text(json.dumps({"file": f"{run}.pdf", "account": f"My {run}"}))
+        (tmp_path / run / "staged.jsonl").write_text(json.dumps({
+            "zuid": f"Z-{run}", "date_iso": "2025-05-11", "amount": 200.0, "type": "expense",
+            "descriptor": run.upper(), "final_category_uid": "C1", "tier": "rules", "tier_abc": "A"}))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), S.Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+
+    def get(path):
+        return urllib.request.urlopen(base + path, timeout=5).read().decode()
+
+    def post(path, body):
+        return json.loads(urllib.request.urlopen(base + path, json.dumps(body).encode(), timeout=5).read())
+
+    try:
+        card = get("/run/card")
+        savings = get("/run/savings")                        # the second tab, opened last
+        assert "<h1>My card</h1>" in card and 'const RUN="card";' in card
+        assert "<h1>My savings</h1>" in savings and 'const RUN="savings";' in savings
+        body = {"run": "card", "decisions": {"Z-card": {"decision": "approved", "category_uid": "C1"}}}
+        assert post("/save", body) == {"saved": 1}
+        post("/commit", body)
+        post("/agent", body)
+        assert used == [("commit", "card"), ("agent", "card")]
+        assert list(json.loads((tmp_path / "card" / "decisions.json").read_text())) == ["Z-card"]
+        assert not (tmp_path / "savings" / "decisions.json").exists()
+        for bad in ({"decisions": {}}, {"run": "gone", "decisions": {}}, {"run": "..", "decisions": {}}):
+            assert "error" in post("/save", bad) and "error" in post("/commit", bad)
+        assert len(used) == 2                                # a request that names no known run does nothing
+    finally:
+        server.shutdown()
+        server.server_close()

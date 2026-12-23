@@ -137,7 +137,7 @@ sequenceDiagram
     participant Copy as staged.mmbak (copy)
 
     User->>UI: approve, reject, change categories, tag unknowns
-    User->>UI: POST /save
+    User->>UI: POST /save (the page names its run)
     UI->>UI: decisions.json (decision, category, feedback flags, note)
     User->>UI: POST /commit (after a confirmation)
     UI->>Commit: run_commit(run_dir)

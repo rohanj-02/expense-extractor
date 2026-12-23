@@ -92,8 +92,8 @@ def test_commit_after_signoff_writes_a_copy(demo):
 def test_signoff_ui_pages_render(demo):
     wd, _ = demo
     code = ("import json, web.signoff_app as S; S._STATE['categories'] = S._load_categories(); "
-            "home = S._render_home(); S._open_run('demo_savings_2026-06'); "
-            "print(json.dumps({'home': home, 'review': S._render_review(S._STATE['run_dir'])}))")
+            "home = S._render_home(); "
+            "print(json.dumps({'home': home, 'review': S._render_review(S._find_run('demo_savings_2026-06'))}))")
     pages = json.loads(_sh(wd, "-c", code).strip().splitlines()[-1])
     assert "demo_card_2026-06" in pages["home"] and "demo_savings_2026-06" in pages["home"]
     assert "Upload a statement" in pages["home"]

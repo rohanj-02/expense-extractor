@@ -260,7 +260,7 @@ def test_investigated_rows_are_not_asked_again_unless_the_model_failed(tmp_path)
 def test_review_page_shows_the_suggestion_escaped_and_does_not_apply_it(tmp_path):
     import web.signoff_app as S
     S._STATE["categories"] = [{"uid": "U-MOV", "name": "Movies", "parent": "Entertainment"}]
-    S._STATE["report"] = {"file": "june.pdf", "account": "Demo Card"}
+    (tmp_path / "report.json").write_text(json.dumps({"file": "june.pdf", "account": "Demo Card"}))
     base = {**ROW, "account": "Demo Card", "confidence": 0.0, "rationale": "no_match"}
     found = {**base, "agent": {
         "status": "suggested", "category": "Movies", "category_uid": "U-MOV", "confidence": "medium",
